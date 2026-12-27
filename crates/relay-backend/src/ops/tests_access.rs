@@ -365,22 +365,47 @@ async fn an_address_with_a_password_is_refused() {
 #[tokio::test]
 async fn changing_or_forgetting_ends_who_listens() {
     let (backend, _dir) = backend().await;
+    backend.hold_listeners();
     let cluster = add(&backend).await;
-    let mut listener = backend
-        .listen(&Caller::Local, Listen::Rates { cluster })
-        .await
-        .unwrap();
-    ask(&backend, &Caller::Local, ClusterForget { cluster })
-        .await
-        .unwrap();
-    let over = async {
-        while let Some(event) = listener.next().await {
-            if let LiveEvent::Ended { .. } = event {
-                return true;
-            }
-        }
-        false
+    let other = ClusterConfig {
+        name: "other".into(),
+        ..config()
     };
-    let ended = tokio::time::timeout(std::time::Duration::from_secs(5), over).await;
-    assert_eq!(ended, Ok(true));
+    let other = ask(&backend, &Caller::Local, ClusterAdd { config: other })
+        .await
+        .unwrap();
+    let kept = read(&backend, cluster).await;
+    for forget in [false, true] {
+        let mut listener = backend
+            .listen(&Caller::Local, Listen::Rates { cluster })
+            .await
+            .unwrap();
+        assert_eq!(listener.next().await, Some(LiveEvent::Started));
+        // Another cluster is not this one.
+        ask(&backend, &Caller::Local, ClusterForget { cluster: other })
+            .await
+            .ok();
+        let soon = std::time::Duration::from_millis(200);
+        assert!(tokio::time::timeout(soon, listener.next()).await.is_err());
+        if forget {
+            ask(&backend, &Caller::Local, ClusterForget { cluster })
+                .await
+                .unwrap();
+        } else {
+            let config = kept.clone();
+            ask(&backend, &Caller::Local, ClusterChange { cluster, config })
+                .await
+                .unwrap();
+        }
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), listener.next()).await;
+        assert!(
+            matches!(
+                end,
+                Ok(Some(LiveEvent::Ended {
+                    error: Some(ApiError::Unavailable(_))
+                }))
+            ),
+            "{end:?}"
+        );
+    }
 }

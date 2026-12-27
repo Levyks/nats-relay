@@ -8,7 +8,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-const USAGE: &str = "relay-server [--listen ADDRESS] [--data FOLDER] [--public-url URL] [--insecure-cookies]
+const USAGE: &str =
+    "relay-server [--listen ADDRESS] [--data FOLDER] [--public-url URL] [--insecure-cookies]
 
 RELAY_LISTEN             where to listen, 127.0.0.1:8480 if not set
 RELAY_DATA               the folder of the database, relay-data if not set

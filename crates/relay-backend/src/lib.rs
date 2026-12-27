@@ -46,6 +46,8 @@ pub struct Inner {
     pub(crate) data_dir: PathBuf,
     /// Bounds the password hashes at work.
     pub(crate) hashing: Arc<tokio::sync::Semaphore>,
+    #[cfg(feature = "testing")]
+    idle: std::sync::atomic::AtomicBool,
 }
 
 impl std::ops::Deref for Backend {
@@ -75,6 +77,8 @@ impl Backend {
             hub: Hub::default(),
             data_dir: config.data_dir,
             hashing: Arc::new(tokio::sync::Semaphore::new(password::AT_ONCE)),
+            #[cfg(feature = "testing")]
+            idle: Default::default(),
         })))
     }
 
@@ -96,6 +100,13 @@ impl Backend {
         use relay_api::Gate as _;
         self.allow(who, Listen::NEEDS, Some(what.cluster())).await?;
         live::start(self, who, what).await
+    }
+
+    /// From now on a listener only starts and then runs until it is ended from
+    /// outside, so that a test can see what ends it.
+    #[cfg(feature = "testing")]
+    pub fn hold_listeners(&self) {
+        self.idle.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Whether `who` may still do what `needs` says. A transport asks again from time

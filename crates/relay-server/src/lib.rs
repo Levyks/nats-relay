@@ -116,7 +116,11 @@ fn origin_of(url: &str) -> Option<String> {
 /// Whether the request comes from a page of this server. A browser says where
 /// from on every POST and WebSocket; who does not say is refused.
 fn same_origin(options: &Options, headers: &HeaderMap) -> bool {
-    let text = |name| headers.get(name).and_then(|v: &HeaderValue| v.to_str().ok());
+    let text = |name| {
+        headers
+            .get(name)
+            .and_then(|v: &HeaderValue| v.to_str().ok())
+    };
     let Some(origin) = text(header::ORIGIN).and_then(origin_of) else {
         return false;
     };
@@ -126,7 +130,9 @@ fn same_origin(options: &Options, headers: &HeaderMap) -> bool {
             let Some(host) = text(header::HOST) else {
                 return false;
             };
-            let scheme = origin.split_once("://").map_or("http", |(scheme, _)| scheme);
+            let scheme = origin
+                .split_once("://")
+                .map_or("http", |(scheme, _)| scheme);
             origin_of(&format!("{scheme}://{host}")).is_some_and(|asked| asked == origin)
         }
     }
@@ -224,9 +230,8 @@ impl Server {
             "; Secure"
         };
         let name = self.cookie_name();
-        let text = format!(
-            "{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}{secure}"
-        );
+        let text =
+            format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}{secure}");
         HeaderValue::from_str(&text).expect("a token is plain text")
     }
 
@@ -303,7 +308,10 @@ struct SignIn {
 
 async fn sign_in(State(server): State<Server>, request: Request) -> Response {
     let headers = request.headers().clone();
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().copied();
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .copied();
     let body = match read(request, SIGN_IN_BODY).await {
         Ok(body) => body,
         Err(response) => return response,

@@ -9,6 +9,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# For tests: listeners that run until something ends them.
+testing = []
+
 [dependencies]
 relay-api.workspace = true
 relay-decode.workspace = true
@@ -28,4 +32,7 @@ tokio = { workspace = true, features = ["io-util", "net"] }
 tracing.workspace = true
 
 [dev-dependencies]
+nkeys = "0.4"
+rcgen = "0.13"
+relay-backend = { path = ".", features = ["testing"] }
 tempfile = "3"

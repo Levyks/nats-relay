@@ -1,0 +1,18 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+#sagui-root {
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* The window starts with a size of its own; the page decides it. */
+#sagui-root canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}

@@ -89,6 +89,11 @@ pub(crate) async fn start(backend: &Backend, who: &Caller, what: Listen) -> Resu
 /// Each area sends `Started` once it listens, and returns when it is over.
 async fn run(backend: &Backend, who: &Caller, what: Listen, tap: Tap) -> Result<(), ApiError> {
     use crate::ops;
+    #[cfg(feature = "testing")]
+    if backend.idle.load(Ordering::Relaxed) {
+        tap.send(LiveEvent::Started);
+        return std::future::pending().await;
+    }
     match what {
         Listen::Messages { cluster, subjects } => {
             ops::messages::listen(backend, cluster, subjects, tap).await

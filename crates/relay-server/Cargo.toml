@@ -20,6 +20,7 @@ tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
+relay-backend = { workspace = true, features = ["testing"] }
 futures-util.workspace = true
 tempfile = "3"
 tokio-tungstenite = "0.29"

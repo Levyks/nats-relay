@@ -28,11 +28,7 @@ async fn server(options: Options) -> (Server, Backend, tempfile::TempDir) {
         .ensure_admin(Some("correct horse".into()))
         .await
         .unwrap();
-    (
-        Server::new(backend.clone(), options).unwrap(),
-        backend,
-        dir,
-    )
+    (Server::new(backend.clone(), options).unwrap(), backend, dir)
 }
 
 struct Answer {
@@ -159,7 +155,11 @@ async fn other_origins_and_other_content_types_are_refused() {
             StatusCode::UNSUPPORTED_MEDIA_TYPE
         );
     }
-    let right = request(Some(ORIGIN), "application/json; charset=utf-8", "/api/WhoAmI");
+    let right = request(
+        Some(ORIGIN),
+        "application/json; charset=utf-8",
+        "/api/WhoAmI",
+    );
     assert_eq!(send(&server, right).await.status, StatusCode::OK);
 
     // With a public address only that one counts.
@@ -173,7 +173,11 @@ async fn other_origins_and_other_content_types_are_refused() {
         ("http://console.example.com", StatusCode::FORBIDDEN),
         (ORIGIN, StatusCode::FORBIDDEN),
     ] {
-        let answer = send(&public, request(Some(origin), "application/json", "/api/WhoAmI")).await;
+        let answer = send(
+            &public,
+            request(Some(origin), "application/json", "/api/WhoAmI"),
+        )
+        .await;
         assert_eq!(answer.status, status, "{origin}");
     }
 }
@@ -208,7 +212,11 @@ async fn a_new_password_gives_a_new_session_and_ends_the_others() {
 async fn errors_keep_their_body_and_pages_their_headers() {
     let (server, _, _dir) = server(Options::default()).await;
     let cookie = sign_in(&server, "admin", "correct horse").await.cookie();
-    let answer = send(&server, post("/api/ClusterGet", &cookie, r#"{"cluster":7}"#)).await;
+    let answer = send(
+        &server,
+        post("/api/ClusterGet", &cookie, r#"{"cluster":7}"#),
+    )
+    .await;
     assert_eq!(answer.status, StatusCode::NOT_FOUND);
     let error: ApiError = serde_json::from_str(&answer.body).unwrap();
     assert!(matches!(error, ApiError::NotFound(_)));
@@ -263,6 +271,28 @@ async fn open(address: &str, cookie: &str, origin: &str) -> Result<Socket, Statu
     }
 }
 
+async fn started(socket: &mut Socket, id: u64) {
+    let wait = async {
+        loop {
+            let message = socket.next().await.expect("the socket is open").unwrap();
+            if let Message::Text(text) = message {
+                let told: SocketEvent = serde_json::from_str(&text).unwrap();
+                assert_eq!(
+                    told,
+                    SocketEvent {
+                        id,
+                        event: LiveEvent::Started
+                    }
+                );
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .expect("it starts")
+}
+
 /// The next event that ends a listener.
 async fn ending(socket: &mut Socket) -> SocketEvent {
     let wait = async {
@@ -289,6 +319,8 @@ async fn a_live_socket_needs_a_session_and_ends_with_the_right_to_see() {
         ..Options::default()
     };
     let (server, backend, _dir) = server(options).await;
+    // So that only the check of the socket ends a listener.
+    backend.hold_listeners();
     // A cluster where nothing answers: listening is allowed all the same.
     let config = ClusterConfig {
         name: "orders".into(),
@@ -349,14 +381,36 @@ async fn a_live_socket_needs_a_session_and_ends_with_the_right_to_see() {
     };
     ask(&backend, grant(Some(Level::View))).await;
     socket.send(listen(2)).await.unwrap();
-    // What the listener does by itself is not of concern here, only that taking the
-    // right away ends one that runs. One that ended by itself is asked again.
+    started(&mut socket, 2).await;
+    // Taking the right away ends what runs.
     ask(&backend, grant(None)).await;
     let told = ending(&mut socket).await;
     assert_eq!(told.id, 2);
+    assert!(
+        matches!(
+            told.event,
+            LiveEvent::Ended {
+                error: Some(ApiError::Forbidden(_))
+            }
+        ),
+        "{told:?}"
+    );
 
     ask(&backend, grant(Some(Level::View))).await;
+    socket.send(listen(3)).await.unwrap();
+    started(&mut socket, 3).await;
+    // And so does the end of the session.
     backend.end_sessions(ann).await.unwrap();
+    let told = ending(&mut socket).await;
+    assert!(
+        matches!(
+            told.event,
+            LiveEvent::Ended {
+                error: Some(ApiError::SignedOut)
+            }
+        ),
+        "{told:?}"
+    );
     let wait = async {
         while let Some(Ok(message)) = socket.next().await {
             if matches!(message, Message::Close(_)) {
