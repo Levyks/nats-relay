@@ -168,6 +168,8 @@ pub struct Call {
     pub subject: String,
     /// `None` for one that no schema describes.
     pub method: Option<Method>,
+    /// The `{caller}` token of the subject, if the template names one.
+    pub caller: Option<String>,
     pub outcome: Outcome,
     pub duration_ms: Option<f64>,
     pub frames: u32,
