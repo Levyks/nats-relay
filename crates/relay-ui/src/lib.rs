@@ -12,6 +12,7 @@ mod route;
 mod shell;
 #[cfg(feature = "testing")]
 pub mod testing;
+mod words;
 
 pub use client::{Client, Reply, Sink, Transport};
 pub use relay::Relay;

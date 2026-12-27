@@ -112,7 +112,7 @@ fn state_of(link: &Link) -> AnyView {
             (status_dot(said.clone()).success(), said)
         }
         Link::Lost { error, .. } => {
-            let said = t.lost(error.clone()).get();
+            let said = t.lost(crate::words::shown(error)).get();
             (status_dot(said.clone()).danger(), said)
         }
     };

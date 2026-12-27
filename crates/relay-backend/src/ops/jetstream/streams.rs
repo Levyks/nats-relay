@@ -5,6 +5,7 @@ use super::config;
 use crate::hub::Nats;
 use crate::read::indent;
 use crate::{Backend, Result};
+use relay_api::Code;
 use relay_api::jetstream::*;
 use relay_api::{ApiError, Caller, Handle};
 use serde_json::{Value, json};
@@ -79,9 +80,7 @@ fn check(config: &StreamConfig, mirrors: bool) -> Result<()> {
         api::subject(subject)?;
     }
     if config.subjects.is_empty() && !mirrors {
-        return Err(ApiError::Invalid(
-            "A stream needs at least one subject.".into(),
-        ));
+        return Err(ApiError::Invalid(Code::StreamSubjects.say()));
     }
     Ok(())
 }
@@ -119,10 +118,9 @@ impl Handle<StreamCreate> for Backend {
         // NATS answers "created" also for a stream that is there with the same settings.
         match info(&nats, &op.config.name).await {
             Ok(_) => {
-                return Err(ApiError::Conflict(format!(
-                    "There is a stream {} already.",
-                    op.config.name
-                )));
+                return Err(ApiError::Conflict(
+                    Code::StreamExists.with(&[&op.config.name]),
+                ));
             }
             Err(ApiError::NotFound(_)) => {}
             Err(error) => return Err(error),

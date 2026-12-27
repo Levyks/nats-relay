@@ -6,6 +6,7 @@ use crate::schema::{
 };
 use crate::{Backend, Result, now};
 use queria_sqlite::prelude::*;
+use relay_api::Code;
 use relay_api::access::*;
 use relay_api::{ApiError, Caller, Handle, Time};
 
@@ -24,13 +25,11 @@ fn user(row: &Row) -> User {
 }
 
 fn no_such_user() -> ApiError {
-    ApiError::NotFound("There is no such user.".into())
+    ApiError::NotFound(Code::NoUser.say())
 }
 
 fn last_admin() -> ApiError {
-    ApiError::Invalid(
-        "This is the last administrator who can sign in. Make another one first.".into(),
-    )
+    ApiError::Invalid(Code::LastAdmin.say())
 }
 
 impl Handle<WhoAmI> for Backend {
@@ -164,9 +163,7 @@ impl Handle<ChangePassword> for Backend {
             })
             .await?;
         if !self.verify_password(op.current, old).await? {
-            return Err(ApiError::Forbidden(
-                "The current password is not right.".into(),
-            ));
+            return Err(ApiError::Forbidden(Code::CurrentPassword.say()));
         }
         let hash = self.hash_password(op.new).await?;
         self.store
@@ -198,9 +195,7 @@ impl Handle<UserList> for Backend {
 fn valid_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-        return Err(ApiError::Invalid(
-            "A user needs a name of up to 64 characters.".into(),
-        ));
+        return Err(ApiError::Invalid(Code::UserNameLength.say()));
     }
     Ok(name.to_owned())
 }
@@ -212,7 +207,7 @@ impl Handle<UserSave> for Backend {
         let hash = match op.password {
             Some(password) => Some(self.hash_password(password).await?),
             None if op.id.is_none() => {
-                return Err(ApiError::Invalid("A new user needs a password.".into()));
+                return Err(ApiError::Invalid(Code::NewUserPassword.say()));
             }
             None => None,
         };
@@ -233,9 +228,7 @@ impl Handle<UserSave> for Backend {
                         .iter()
                         .any(|u| u.name.to_lowercase() == lower && Some(UserId(u.id)) != id);
                     if taken {
-                        return Ok(Err(ApiError::Conflict(
-                            "Another user has this name.".into(),
-                        )));
+                        return Ok(Err(ApiError::Conflict(Code::UserNameTaken.say())));
                     }
                     let id = match id {
                         None => insert!(Row {
@@ -252,9 +245,7 @@ impl Handle<UserSave> for Backend {
                                 return Ok(Err(no_such_user()));
                             };
                             if disabled && me == Some(UserId(id)) {
-                                return Ok(Err(ApiError::Invalid(
-                                    "You cannot disable yourself.".into(),
-                                )));
+                                return Ok(Err(ApiError::Invalid(Code::DisableSelf.say())));
                             }
                             let stops = old.admin && !old.disabled && (!admin || disabled);
                             if stops
@@ -291,7 +282,7 @@ impl Handle<UserDelete> for Backend {
     #[queries]
     async fn handle(&self, who: &Caller, op: UserDelete) -> Result<()> {
         if *who == Caller::User(op.id) {
-            return Err(ApiError::Invalid("You cannot delete yourself.".into()));
+            return Err(ApiError::Invalid(Code::DeleteSelf.say()));
         }
         let UserId(id) = op.id;
         self.store

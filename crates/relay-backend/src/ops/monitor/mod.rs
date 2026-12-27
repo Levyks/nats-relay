@@ -14,6 +14,7 @@ mod watcher;
 pub(crate) use watcher::Monitors;
 
 use crate::{Backend, Result, Tap, now};
+use relay_api::Code;
 use relay_api::monitor::*;
 use relay_api::{ApiError, Caller, ClusterId, Handle, LiveEvent};
 use sources::{Ask, Endpoint, ask};
@@ -87,7 +88,7 @@ impl Handle<ServerRaw> for Backend {
             .values
             .into_iter()
             .next()
-            .ok_or_else(|| ApiError::NotFound("This server did not answer.".into()))?;
+            .ok_or_else(|| ApiError::NotFound(Code::ServerSilent.say()))?;
         parse::scrub(&mut raw);
         serde_json::to_string_pretty(&raw).map_err(|e| ApiError::Internal(e.to_string()))
     }
@@ -148,7 +149,7 @@ impl Handle<ConnectionGet> for Backend {
         found
             // One of another account is answered as one that is not there.
             .filter(|c| c.cid == op.cid && scope.sees(&c.account))
-            .ok_or_else(|| ApiError::NotFound("This connection is not there any more.".into()))
+            .ok_or_else(|| ApiError::NotFound(Code::NoConnection.say()))
     }
 }
 

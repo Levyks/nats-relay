@@ -7,6 +7,7 @@ use crate::{Result, hub::PATIENCE};
 use async_nats::Client;
 use futures_util::{StreamExt, future::join_all};
 use relay_api::ApiError;
+use relay_api::Code;
 use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -163,7 +164,7 @@ pub(crate) fn check_id(id: &str) -> Result<()> {
     if !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric()) {
         Ok(())
     } else {
-        Err(ApiError::NotFound("There is no such server.".into()))
+        Err(ApiError::NotFound(Code::NoServer.say()))
     }
 }
 

@@ -6,6 +6,7 @@ use crate::hub::{Nats, PATIENCE, part};
 use crate::schema::{Cluster as Row, Grant, clusters, grants};
 use crate::{Backend, Result, now};
 use queria_sqlite::prelude::*;
+use relay_api::Code;
 use relay_api::clusters::*;
 use relay_api::{ApiError, Caller, Handle, Level, UserId};
 use std::time::{Duration, Instant};
@@ -22,7 +23,7 @@ fn invalid(text: &str) -> ApiError {
 }
 
 fn unknown() -> ApiError {
-    ApiError::NotFound("There is no such cluster.".into())
+    ApiError::NotFound(Code::NoCluster.say())
 }
 
 /// An address must not carry a password: it is stored and shown as it is.
@@ -45,7 +46,7 @@ fn trimmed(urls: &[String]) -> Vec<String> {
 fn checked(mut config: ClusterConfig) -> Result<ClusterConfig> {
     config.name = config.name.trim().to_owned();
     if config.name.is_empty() || config.name.chars().count() > 80 {
-        return Err(invalid("A cluster needs a name of up to 80 characters."));
+        return Err(invalid(&Code::ClusterNameLength.say()));
     }
     config.urls = trimmed(&config.urls);
     config.monitoring = trimmed(&config.monitoring);
@@ -55,30 +56,28 @@ fn checked(mut config: ClusterConfig) -> Result<ClusterConfig> {
         .filter(|d| !d.is_empty());
     config.tls_ca = config.tls_ca.filter(|ca| !ca.trim().is_empty());
     if config.urls.is_empty() {
-        return Err(invalid("Enter at least one address."));
+        return Err(invalid(&Code::EnterAddress.say()));
     }
     if config.urls.len() > ADDRESSES || config.monitoring.len() > ADDRESSES {
-        return Err(invalid("There are too many addresses."));
+        return Err(invalid(&Code::TooManyAddresses.say()));
     }
     let all = config.urls.iter().chain(&config.monitoring);
     if all.clone().any(|url| url.len() > 500 || has_user(url)) {
-        return Err(invalid(
-            "An address must not contain a user or a password. Enter them under Authentication.",
-        ));
+        return Err(invalid(&Code::AddressNoUser.say()));
     }
     if config
         .urls
         .iter()
         .any(|url| url.parse::<async_nats::ServerAddr>().is_err())
     {
-        return Err(invalid("An address looks like nats://host:4222."));
+        return Err(invalid(&Code::AddressForm.say()));
     }
     if config
         .monitoring
         .iter()
         .any(|url| !url.starts_with("http://") && !url.starts_with("https://"))
     {
-        return Err(invalid("A monitoring address looks like http://host:8222."));
+        return Err(invalid(&Code::MonitoringForm.say()));
     }
     if config.tls_ca.as_ref().is_some_and(|ca| ca.len() > CA) {
         return Err(invalid("These certificates are too large."));
@@ -92,7 +91,7 @@ fn checked(mut config: ClusterConfig) -> Result<ClusterConfig> {
             Auth::NKey { seed } => (None, seed),
         };
         if user.is_some_and(|user| user.is_empty() || user.len() > 500) {
-            return Err(invalid("Enter the user name."));
+            return Err(invalid(&Code::EnterUserName.say()));
         }
         if let Secret::New(text) = secret
             && (text.is_empty() || text.len() > SECRET)
@@ -312,7 +311,7 @@ impl Handle<ClusterConfigGet> for Backend {
 }
 
 fn taken() -> ApiError {
-    ApiError::Conflict("Another cluster has this name.".into())
+    ApiError::Conflict(Code::ClusterNameTaken.say())
 }
 
 impl Handle<ClusterAdd> for Backend {
@@ -321,11 +320,11 @@ impl Handle<ClusterAdd> for Backend {
         if let Some(standing) = self.standing(who).await?
             && !standing.can_add_clusters
         {
-            return Err(ApiError::Forbidden("You may not add clusters.".into()));
+            return Err(ApiError::Forbidden(Code::NotAddClusters.say()));
         }
         let config = checked(op.config)?;
         if kept(&config.auth) || kept(&config.system) {
-            return Err(invalid("Enter the secret."));
+            return Err(invalid(&Code::EnterSecret.say()));
         }
         let (shown, secrets) = part(config);
         let text =
@@ -404,9 +403,7 @@ impl Handle<ClusterChange> for Backend {
                     };
                     // What was kept was compared with `old`.
                     if now.config != old {
-                        return Ok(Err(ApiError::Conflict(
-                            "Somebody else changed this cluster. Look again.".into(),
-                        )));
+                        return Ok(Err(ApiError::Conflict(Code::ClusterChanged.say())));
                     }
                     clusters().filter(|c| c.id == id).update(tx, |c| {
                         [
@@ -448,9 +445,7 @@ impl Handle<ClusterTest> for Backend {
             Some(cluster) => {
                 let (level, _) = self.level(who, cluster).await?;
                 if level < Level::Manage {
-                    return Err(ApiError::Forbidden(
-                        "You may not manage this cluster.".into(),
-                    ));
+                    return Err(ApiError::Forbidden(Code::NotManage.say()));
                 }
                 Some(self.cluster_row(cluster).await?)
             }
@@ -458,7 +453,7 @@ impl Handle<ClusterTest> for Backend {
                 if let Some(standing) = self.standing(who).await?
                     && !standing.can_add_clusters
                 {
-                    return Err(ApiError::Forbidden("You may not add clusters.".into()));
+                    return Err(ApiError::Forbidden(Code::NotAddClusters.say()));
                 }
                 None
             }
@@ -467,7 +462,7 @@ impl Handle<ClusterTest> for Backend {
         match &row {
             Some(row) => config = self.with_stored(config, row)?,
             None if kept(&config.auth) || kept(&config.system) => {
-                return Err(invalid("Enter the secret."));
+                return Err(invalid(&Code::EnterSecret.say()));
             }
             None => {}
         }

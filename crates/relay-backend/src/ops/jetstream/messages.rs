@@ -13,6 +13,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use futures_util::StreamExt;
+use relay_api::Code;
 use relay_api::jetstream::*;
 use relay_api::messages::{Payload, Reading};
 use relay_api::{ApiError, Blob, Caller, ClusterId, Handle, Time};
@@ -123,8 +124,8 @@ async fn batched(
     loop {
         let message = tokio::time::timeout(PATIENCE, answers.next())
             .await
-            .map_err(|_| ApiError::Timeout("NATS did not answer in time.".into()))?
-            .ok_or_else(|| ApiError::Offline("The connection was lost.".into()))?;
+            .map_err(|_| ApiError::Timeout(Code::NatsTimeout.say()))?
+            .ok_or_else(|| ApiError::Offline(Code::ConnectionLost.say()))?;
         match message.status.map(|s| s.as_u16()) {
             // The end of the batch.
             Some(204) => {
@@ -274,7 +275,7 @@ async fn one(nats: &Nats, stream: &str, seq: u64) -> Result<Kept> {
 }
 
 fn gone(seq: u64) -> ApiError {
-    ApiError::NotFound(format!("The stream does not keep message {seq}."))
+    ApiError::NotFound(Code::NoMessage.with(&[&seq]))
 }
 
 /// The rules of a list and a search.

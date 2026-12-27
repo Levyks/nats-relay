@@ -6,6 +6,7 @@ use crate::Result;
 use crate::hub::Nats;
 use futures_util::{StreamExt, stream};
 use relay_api::ApiError;
+use relay_api::Code;
 use serde_json::{Value, json};
 
 const STREAMS: usize = 2_000;
@@ -47,7 +48,7 @@ async fn request(nats: &Nats, what: &str, body: Value) -> Result<Value> {
         .await
         .map_err(|error| match error.kind() {
             async_nats::client::RequestErrorKind::NoResponders => {
-                ApiError::Unavailable("JetStream is not there for this account.".into())
+                ApiError::Unavailable(Code::NoJetStreamAccount.say())
             }
             _ => ApiError::Nats(error.to_string()),
         })?;

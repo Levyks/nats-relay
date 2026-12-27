@@ -3,6 +3,7 @@
 use crate::schema::{clusters, grants, users};
 use crate::{Backend, Result};
 use queria_sqlite::prelude::queries;
+use relay_api::Code;
 use relay_api::{ApiError, Caller, ClusterId, Gate, Level, Needs, UserId};
 
 /// What the database says about a user.
@@ -74,7 +75,7 @@ impl Backend {
                 Ok((read_only, grant))
             })
             .await?;
-        let unknown = || ApiError::NotFound("There is no such cluster.".into());
+        let unknown = || ApiError::NotFound(Code::NoCluster.say());
         let read_only = read_only.ok_or_else(unknown)?;
         let level = match standing {
             None => Level::Manage,
@@ -92,9 +93,9 @@ impl Gate for Backend {
             Needs::SignedIn => return self.standing(who).await.map(drop),
             Needs::Admin => {
                 return match self.standing(who).await? {
-                    Some(standing) if !standing.admin => Err(ApiError::Forbidden(
-                        "Only an administrator may do this.".into(),
-                    )),
+                    Some(standing) if !standing.admin => {
+                        Err(ApiError::Forbidden(Code::AdminOnly.say()))
+                    }
                     _ => Ok(()),
                 };
             }
@@ -107,14 +108,12 @@ impl Gate for Backend {
         let (level, read_only) = self.level(who, cluster).await?;
         if level < least {
             return Err(ApiError::Forbidden(match least {
-                Level::Publish => "You may only look at this cluster.".into(),
-                _ => "You may not manage this cluster.".into(),
+                Level::Publish => Code::OnlyLook.say(),
+                _ => Code::NotManage.say(),
             }));
         }
         if read_only && matches!(needs, Needs::Publish | Needs::Manage) {
-            return Err(ApiError::Forbidden(
-                "This cluster is read-only in Relay. Its settings can change that.".into(),
-            ));
+            return Err(ApiError::Forbidden(Code::ReadOnly.say()));
         }
         Ok(())
     }

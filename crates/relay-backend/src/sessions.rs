@@ -7,6 +7,7 @@ use crate::{Backend, Result, audit, now};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use queria_sqlite::prelude::*;
+use relay_api::Code;
 use relay_api::{ApiError, Caller, UserId};
 use sha2::{Digest, Sha256};
 
@@ -40,7 +41,7 @@ impl Backend {
     /// The answer to a wrong name and to a wrong password is the same, and takes as
     /// long.
     pub async fn sign_in(&self, name: &str, password: &str) -> Result<String> {
-        let wrong = || ApiError::Forbidden("Wrong name or password.".into());
+        let wrong = || ApiError::Forbidden(Code::WrongPassword.say());
         let name = name.trim().to_owned();
         let user = self
             .store

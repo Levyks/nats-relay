@@ -6,6 +6,7 @@ use crate::{Backend, Result};
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use relay_api::ApiError;
+use relay_api::Code;
 use std::sync::LazyLock;
 
 /// Hashes at once. Each takes about 19 MiB.
@@ -28,12 +29,10 @@ fn hash_now(password: &str) -> String {
 
 pub(crate) fn check_new(password: &str) -> Result<()> {
     if password.chars().count() < SHORTEST {
-        return Err(ApiError::Invalid(format!(
-            "A password needs at least {SHORTEST} characters."
-        )));
+        return Err(ApiError::Invalid(Code::PasswordShort.with(&[&SHORTEST])));
     }
     if password.len() > LONGEST {
-        return Err(ApiError::Invalid("This password is too long.".into()));
+        return Err(ApiError::Invalid(Code::PasswordLong.say()));
     }
     Ok(())
 }

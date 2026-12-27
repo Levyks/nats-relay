@@ -9,6 +9,7 @@ use crate::{Backend, Result, Tap, now};
 use futures_util::StreamExt as _;
 use futures_util::stream::{SelectAll, select_all};
 use queria_sqlite::prelude::*;
+use relay_api::Code;
 use relay_api::decode::*;
 use relay_api::messages::Payload;
 use relay_api::{ApiError, Caller, ClusterId, Handle, LiveEvent, Time, UserId};
@@ -201,7 +202,7 @@ impl Handle<SchemaSource> for Backend {
         let found = compiled.files.get(&op.path);
         found
             .map(|(source, _)| source.clone())
-            .ok_or_else(|| ApiError::NotFound(format!("There is no file {}.", op.path)))
+            .ok_or_else(|| ApiError::NotFound(Code::NoFile.with(&[&op.path])))
     }
 }
 
@@ -292,7 +293,7 @@ impl Handle<SchemaDelete> for Backend {
         let mut slot = slot.lock().await;
         let rows = self.schema_rows(op.cluster).await?;
         if !rows.iter().any(|row| row.path == op.path) {
-            return Err(ApiError::NotFound(format!("There is no file {}.", op.path)));
+            return Err(ApiError::NotFound(Code::NoFile.with(&[&op.path])));
         }
         let users: Vec<&str> = rows
             .iter()
@@ -301,11 +302,9 @@ impl Handle<SchemaDelete> for Backend {
             .map(|row| row.path.as_str())
             .collect();
         if !users.is_empty() {
-            return Err(ApiError::Conflict(format!(
-                "{} is imported by {}.",
-                op.path,
-                users.join(", ")
-            )));
+            return Err(ApiError::Conflict(
+                Code::ImportedBy.with(&[&op.path, &users.join(", ")]),
+            ));
         }
         let (cluster, path) = (op.cluster.0, op.path);
         self.store
@@ -329,9 +328,10 @@ impl Handle<TypeNames> for Backend {
 impl Handle<TypeExample> for Backend {
     async fn handle(&self, _: &Caller, op: TypeExample) -> Result<String> {
         let compiled = self.compiled(op.cluster).await?;
-        compiled.schemas.example(&op.type_name).ok_or_else(|| {
-            ApiError::NotFound(format!("No schema declares the type {}.", op.type_name))
-        })
+        compiled
+            .schemas
+            .example(&op.type_name)
+            .ok_or_else(|| ApiError::NotFound(Code::NoType.with(&[&op.type_name])))
     }
 }
 
@@ -352,7 +352,7 @@ impl Handle<ProfileSave> for Backend {
         let position = match rows.iter().find(|(row, _)| row.id == profile.id) {
             Some((_, body)) => body.position,
             None if profile.id != 0 => {
-                return Err(ApiError::NotFound("There is no such profile.".into()));
+                return Err(ApiError::NotFound(Code::NoProfile.say()));
             }
             None if rows.len() >= PROFILES => {
                 return Err(ApiError::Invalid(format!(
@@ -519,7 +519,7 @@ impl Handle<CallFrames> for Backend {
             .lock()
             .unwrap()
             .frames(&op.id, &compiled.schemas);
-        frames.ok_or_else(|| ApiError::NotFound("This call is not recorded any more.".into()))
+        frames.ok_or_else(|| ApiError::NotFound(Code::CallGone.say()))
     }
 }
 

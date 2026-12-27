@@ -8,7 +8,9 @@ use futures_util::StreamExt as _;
 use queria_sqlite::prelude::*;
 use relay_api::clusters::ClusterConfig;
 use relay_api::decode::*;
-use relay_api::messages::{Draft, Encoding, Reading};
+use relay_api::jetstream::{MessageGet, MessageList};
+use relay_api::kv::KeyHistory;
+use relay_api::messages::{Draft, Encoding, Publish, Reading};
 use relay_api::{ApiError, Caller, ClusterId, Listen, LiveEvent, Op};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -58,7 +60,7 @@ async fn server() -> Option<Server> {
         .port();
     let store = tempfile::tempdir().unwrap();
     let child = Command::new(program)
-        .args(["-a", "127.0.0.1", "-p", &port.to_string(), "-sd"])
+        .args(["-a", "127.0.0.1", "-js", "-p", &port.to_string(), "-sd"])
         .arg(store.path())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -534,4 +536,203 @@ async fn calls_of_two_clients_are_recorded() {
             .collect();
         assert_eq!(seqs, [1, 2, 3]);
     }
+}
+
+/// Schemas and a profile, then everything that reads or writes Protobuf: recorded
+/// calls, a JSON draft, stored messages and the value of a key.
+#[tokio::test(flavor = "multi_thread")]
+async fn protobuf_from_the_schema_to_every_screen() {
+    let Some(server) = server().await else {
+        return;
+    };
+    let url = format!("nats://127.0.0.1:{}", server.port);
+    let (backend, _dir) = backend(&url).await;
+    let files = vec![
+        file("shop/v1/orders.proto", ORDERS),
+        file("shop/v1/money.proto", MONEY),
+    ];
+    ask(&backend, SchemaAdd { cluster: ID, files })
+        .await
+        .unwrap();
+    // As a new profile is: no pattern for the way back, so the inboxes are watched.
+    let mut profile = profile();
+    let calls = profile.calls.as_mut().unwrap();
+    (calls.down, calls.inboxes) = (String::new(), true);
+    profile.mappings = ["orders.>", "$KV.orders.>"]
+        .map(|pattern| Mapping {
+            pattern: pattern.into(),
+            format: Format::Protobuf {
+                type_name: "shop.v1.Order".into(),
+                reply_type: None,
+            },
+        })
+        .to_vec();
+    let save = |profile: &Profile| ProfileSave {
+        cluster: ID,
+        profile: profile.clone(),
+    };
+    profile.id = ask(&backend, save(&profile)).await.unwrap();
+
+    let order = bytes(&backend, "shop.v1.Order", r#"{"orderId":"o-1"}"#).await;
+    let request = bytes(&backend, "shop.v1.GetOrderRequest", r#"{"orderId":"o-1"}"#).await;
+    let nats = async_nats::connect(&url).await.unwrap();
+    callee(
+        async_nats::connect(&url).await.unwrap(),
+        order.clone(),
+        order.clone(),
+    )
+    .await;
+    let web = async_nats::connect(&url).await.unwrap();
+    let mobile = async_nats::connect(&url).await.unwrap();
+    let listen = Listen::Calls { cluster: ID };
+    let mut listener = backend
+        .listen(&Caller::Local, listen.clone())
+        .await
+        .unwrap();
+    started(&mut listener).await;
+    for (client, name) in [(&web, "web"), (&mobile, "mobile")] {
+        let subject = format!("rpc.Orders.{name}.Get");
+        let reply = format!("_INBOX.{name}.one");
+        let id = [("Rpc-Id", name)];
+        send(client, &subject, Some(&reply), &id, request.clone()).await;
+    }
+    let recorded = until(&backend, &mut listener, |calls| {
+        calls.len() == 2 && calls.iter().all(|c| c.outcome == Outcome::Ok)
+    })
+    .await;
+    let unary = recorded.iter().find(|c| c.id == "mobile").unwrap();
+    assert_eq!(unary.caller.as_deref(), Some("mobile"));
+    assert_eq!(unary.method.as_ref().unwrap().path, "shop.v1.Orders/Get");
+    drop(listener);
+
+    // The two-way stream has its own subjects in both directions.
+    profile.calls.as_mut().unwrap().down = "_INBOX.{caller}.str.{stream}".into();
+    ask(&backend, save(&profile)).await.unwrap();
+    let mut listener = backend.listen(&Caller::Local, listen).await.unwrap();
+    started(&mut listener).await;
+    let window = bytes(&backend, "shop.v1.Window", r#"{"receiveWindow":8}"#).await;
+    let item = bytes(&backend, "shop.v1.Item", r#"{"data":"x"}"#).await;
+    let mut opened = nats.subscribe("rpc.Orders.*.Watch").await.unwrap();
+    nats.flush().await.unwrap();
+    let reply = "_INBOX.web.watch";
+    let open = [("Rpc-Id", "watch"), ("Rpc-Frame", "open")];
+    send(
+        &web,
+        "rpc.Orders.web.Watch",
+        Some(reply),
+        &open,
+        window.clone(),
+    )
+    .await;
+    opened.next().await.unwrap();
+    send(&mobile, reply, None, &[("Rpc-Frame", "ack")], window).await;
+    let data = [("Rpc-Frame", "data"), ("Rpc-Seq", "1")];
+    send(&mobile, "_INBOX.web.str.s1", None, &data, item.clone()).await;
+    mobile.flush().await.unwrap();
+    send(&web, "stream.web.s1.up", None, &data, item.clone()).await;
+    until(&backend, &mut listener, |calls| {
+        calls.iter().any(|c| c.id == "watch" && c.frames == 4)
+    })
+    .await;
+    for frame in frames(&backend, "watch").await {
+        assert!(
+            matches!(frame.payload.read, Reading::Protobuf { .. }),
+            "{frame:?}"
+        );
+    }
+    drop(listener);
+
+    // A JSON draft leaves as Protobuf, because its subject says so.
+    let js = async_nats::jetstream::new(nats.clone());
+    js.create_stream(async_nats::jetstream::stream::Config {
+        name: "ORDERS".into(),
+        subjects: vec!["orders.>".into()],
+        allow_direct: true,
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let mut heard = nats.subscribe("orders.new").await.unwrap();
+    nats.flush().await.unwrap();
+    let publish = Publish {
+        cluster: ID,
+        draft: Draft {
+            subject: "orders.new".into(),
+            headers: Vec::new(),
+            body: r#"{"orderId":"o-2","total":{"units":5}}"#.into(),
+            encoding: Encoding::Auto,
+        },
+        confirm: true,
+    };
+    let sent = ask(&backend, publish).await.unwrap();
+    let arrived = tokio::time::timeout(Duration::from_secs(5), heard.next())
+        .await
+        .unwrap()
+        .unwrap();
+    let expected = bytes(
+        &backend,
+        "shop.v1.Order",
+        r#"{"orderId":"o-2","total":{"units":5}}"#,
+    )
+    .await;
+    assert_eq!(arrived.payload, expected);
+    assert_eq!(arrived.payload[0], 0x0a, "the first field, not a brace");
+
+    let (stream, seq) = sent.stored.unwrap();
+    assert_eq!(stream, "ORDERS");
+    let list = MessageList {
+        cluster: ID,
+        stream: stream.clone(),
+        from: relay_api::jetstream::From::Newest,
+        subject: None,
+        search: "o-2".into(),
+        limit: 10,
+        scan_limit: 100,
+    };
+    let page = ask(&backend, list).await.unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0].format, "shop.v1.Order");
+    assert!(page.rows[0].preview.contains("\"o-2\""), "{page:?}");
+    let get = MessageGet {
+        cluster: ID,
+        stream,
+        seq,
+    };
+    let stored = ask(&backend, get).await.unwrap();
+    let Reading::Protobuf {
+        type_name,
+        messages,
+        unknown_fields,
+    } = stored.payload.read
+    else {
+        panic!("{:?}", stored.payload.read)
+    };
+    assert_eq!(
+        (type_name.as_str(), unknown_fields),
+        ("shop.v1.Order", false)
+    );
+    assert!(messages[0].contains("\"o-2\""), "{messages:?}");
+
+    // The value of a key of a bucket, read by the mapping of its subject.
+    let bucket = js
+        .create_key_value(async_nats::jetstream::kv::Config {
+            bucket: "orders".into(),
+            history: 5,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    bucket.put("eu.o-1", order.into()).await.unwrap();
+    let history = KeyHistory {
+        cluster: ID,
+        bucket: "orders".into(),
+        key: "eu.o-1".into(),
+    };
+    let revisions = ask(&backend, history).await.unwrap();
+    let value = revisions[0].value.as_ref().unwrap();
+    assert!(
+        matches!(&value.read, Reading::Protobuf { type_name, messages, .. }
+            if type_name == "shop.v1.Order" && messages[0].contains("\"o-1\"")),
+        "{value:?}"
+    );
 }

@@ -4,6 +4,7 @@ use crate::Relay;
 use crate::monitor_parts::now;
 use crate::parts::{clock_ms, date_time, interrupted, zone_name};
 use crate::payload::{payload_view, to_lab};
+use crate::words::shown;
 use relay_api::decode::DecodeBytes;
 use relay_api::live::LiveMessage;
 use relay_api::messages::{Payload, Reading};
@@ -228,7 +229,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
                 t.watching(subjects.unwrap_or_default()).get()
             }
             State::Ended(None) => t.ended.get(),
-            State::Ended(Some(error)) => t.stopped(error.to_string()).get(),
+            State::Ended(Some(error)) => t.stopped(shown(&error.to_string())).get(),
         }
     })
     .wrap();

@@ -9,6 +9,7 @@ use crate::Result;
 use crate::hub::Nats;
 use futures_util::{StreamExt, stream};
 use relay_api::ApiError;
+use relay_api::Code;
 use relay_api::monitor::{Reach, ReachSubscription, SubjectNode};
 use relay_decode::subject;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -198,9 +199,7 @@ pub(crate) async fn reach(
 ) -> Result<Reach> {
     let subject = subject.trim();
     if !subject::is_literal(subject) || subject.len() > 1024 {
-        return Err(ApiError::Invalid(
-            "Enter one subject, without wildcards, such as orders.eu.new.".into(),
-        ));
+        return Err(ApiError::Invalid(Code::OneSubject.say()));
     }
     let account = own_account(nats).await;
     let account = account.as_deref();

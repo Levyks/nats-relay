@@ -2,6 +2,7 @@
 
 use crate::client::{Client, Reply};
 use crate::payload::Seed;
+use crate::words::Words;
 use crate::{Page, Route, languages};
 use relay_api::access::{Language, Me, Preferences, PreferencesSet, ThemeChoice};
 use relay_api::clusters::Cluster;
@@ -143,7 +144,16 @@ impl Relay {
 
     /// Asks the backend: `load(move || relay.call(StreamList { cluster }))`.
     pub fn call<O: Op>(self, op: O) -> Reply<O::Out> {
-        self.client().call(op)
+        let answer = self.client().call(op);
+        let words = Words::now();
+        Box::pin(async move { answer.await.map_err(|error| words.error(error)) })
+    }
+
+    /// Signs in to the web console.
+    pub(crate) fn sign_in(self, name: String, password: String, remember: bool) -> Reply<()> {
+        let answer = self.client().transport().sign_in(name, password, remember);
+        let words = Words::now();
+        Box::pin(async move { answer.await.map_err(|error| words.error(error)) })
     }
 
     /// See [`Client::listen`].

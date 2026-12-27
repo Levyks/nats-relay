@@ -11,6 +11,7 @@ use async_nats::jetstream::kv;
 use async_nats::jetstream::stream::{Info, StorageType, Stream};
 use async_nats::jetstream::{ErrorCode, Message};
 use futures_util::StreamExt as _;
+use relay_api::Code;
 use relay_api::jetstream::{Replica, Storage};
 use relay_api::kv::*;
 use relay_api::{ApiError, Blob, Caller, ClusterId, Handle, LiveEvent, Time};
@@ -28,22 +29,20 @@ const SKIP: usize = 5;
 fn nats(error: impl std::fmt::Display) -> ApiError {
     let text = error.to_string();
     if text.contains("timed out") {
-        ApiError::Timeout(format!("NATS did not answer in time: {text}"))
+        ApiError::Timeout(Code::NatsTimeoutWhy.with(&[&text]))
     } else {
         ApiError::Nats(text)
     }
 }
 
 fn no_bucket(name: &str) -> ApiError {
-    ApiError::NotFound(format!("There is no bucket {name}."))
+    ApiError::NotFound(Code::NoBucket.with(&[&name]))
 }
 
 fn check_bucket(name: &str) -> Result<()> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if name.is_empty() || !name.chars().all(plain) {
-        return Err(ApiError::Invalid(
-            "A bucket name has letters, digits, - and _ only.".into(),
-        ));
+        return Err(ApiError::Invalid(Code::BucketName.say()));
     }
     Ok(())
 }
@@ -51,9 +50,7 @@ fn check_bucket(name: &str) -> Result<()> {
 fn check_key(key: &str) -> Result<()> {
     let plain = |c: char| c.is_ascii_alphanumeric() || "-/_=.".contains(c);
     if key.is_empty() || !key.chars().all(plain) || key.split('.').any(str::is_empty) {
-        return Err(ApiError::Invalid(
-            "A key has letters, digits, - / _ = and dots between parts.".into(),
-        ));
+        return Err(ApiError::Invalid(Code::KeyName.say()));
     }
     Ok(())
 }
@@ -187,10 +184,7 @@ impl Handle<BucketCreate> for Backend {
         // NATS accepts a second create with the same settings without a word.
         match stream_of(&nats_, &config.name).await {
             Ok(_) => {
-                return Err(ApiError::Conflict(format!(
-                    "There is already a bucket {}.",
-                    config.name
-                )));
+                return Err(ApiError::Conflict(Code::BucketExists.with(&[&config.name])));
             }
             Err(ApiError::NotFound(_)) => {}
             Err(error) => return Err(error),
@@ -525,12 +519,8 @@ async fn current(store: &kv::Store, key: &str) -> Result<Option<(u64, bool)>> {
 /// Why a write with a revision in mind did not happen.
 async fn changed(store: &kv::Store, key: &str, revision: u64) -> ApiError {
     match current(store, key).await {
-        Ok(Some((now, _))) => ApiError::Conflict(format!(
-            "This key has changed. You had revision {revision}, now it is {now}."
-        )),
-        Ok(None) => ApiError::Conflict(format!(
-            "This key has changed. You had revision {revision}, now it has none."
-        )),
+        Ok(Some((now, _))) => ApiError::Conflict(Code::KeyChanged.with(&[&revision, &now])),
+        Ok(None) => ApiError::Conflict(Code::KeyGone.with(&[&revision])),
         Err(error) => error,
     }
 }
@@ -556,9 +546,7 @@ pub(crate) fn with_source(error: &dyn std::error::Error) -> String {
 }
 
 fn exists(revision: u64) -> ApiError {
-    ApiError::Conflict(format!(
-        "There is a key of this name already, at revision {revision}."
-    ))
+    ApiError::Conflict(Code::KeyExists.with(&[&revision]))
 }
 
 /// Writes `value` to a key as far as `expect` allows, and answers the new revision.
@@ -604,9 +592,7 @@ async fn kept_value(store: &kv::Store, key: &str, revision: u64) -> Result<bytes
         Some(_) => Err(ApiError::Invalid(format!(
             "Revision {revision} is a deletion and has no value."
         ))),
-        None => Err(ApiError::NotFound(format!(
-            "Revision {revision} of this key is no longer kept."
-        ))),
+        None => Err(ApiError::NotFound(Code::NoRevision.with(&[&revision]))),
     }
 }
 

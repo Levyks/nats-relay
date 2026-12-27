@@ -112,7 +112,7 @@ fn form(
 ) -> impl View {
     let t = translations();
     let enter = task(move |(name, password, remember): (String, String, bool)| {
-        relay.client().transport().sign_in(name, password, remember)
+        relay.sign_in(name, password, remember)
     })
     .on_success(move |()| relay.me_changed.update(|n| *n += 1));
     let why = move || enter.error().unwrap_or_default();

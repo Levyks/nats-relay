@@ -2,6 +2,7 @@
 
 use crate::Server;
 use axum::extract::ws::{Message, WebSocket};
+use relay_api::Code;
 use relay_api::live::{SocketAsk, SocketEvent};
 use relay_api::{ApiError, Caller, Listen, LiveEvent};
 use std::collections::HashMap;
@@ -124,7 +125,7 @@ pub(crate) async fn run(server: Server, token: String, who: Caller, mut socket: 
                     if !signed_in {
                         over.push((*id, ApiError::SignedOut));
                     } else if !server.backend.may_listen(&who, &one.what).await {
-                        over.push((*id, ApiError::Forbidden("You may no longer see this.".into())));
+                        over.push((*id, ApiError::Forbidden(Code::NoLongerSee.say())));
                     }
                 }
                 for (id, error) in over {

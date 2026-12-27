@@ -6,6 +6,7 @@ use async_nats::rustls::pki_types::CertificateDer;
 use async_nats::rustls::pki_types::pem::PemObject as _;
 use async_nats::{Client, ConnectOptions, Event, jetstream, rustls};
 use queria_sqlite::prelude::queries;
+use relay_api::Code;
 use relay_api::clusters::{Auth, ClusterConfig, Link, Secret};
 use relay_api::{ApiError, ClusterId, Time};
 use std::collections::HashMap;
@@ -169,7 +170,7 @@ impl Backend {
         self.store
             .run(move |db| clusters().filter(|c| c.id == id.0).optional(db))
             .await?
-            .ok_or_else(|| ApiError::NotFound("There is no such cluster.".into()))
+            .ok_or_else(|| ApiError::NotFound(Code::NoCluster.say()))
     }
 
     /// The connection to a cluster, made now if there is none. Many may ask at once.
@@ -278,18 +279,16 @@ async fn dial(
         .iter()
         .map(|url| url.trim().parse())
         .collect::<Result<_, _>>()
-        .map_err(|_| invalid("An address looks like nats://host:4222."))?;
+        .map_err(|_| invalid(&Code::AddressForm.say()))?;
     if urls.is_empty() {
-        return Err(invalid("Enter at least one address."));
+        return Err(invalid(&Code::EnterAddress.say()));
     }
     // The client waits for each address in turn; nobody waits longer than this.
     let dialled = tokio::time::timeout(PATIENCE * 2, options.connect(urls)).await;
     match dialled {
         Ok(Ok(client)) => Ok(client),
-        Ok(Err(error)) => Err(ApiError::Offline(format!("Cannot connect: {error}"))),
-        Err(_) => Err(ApiError::Offline(
-            "Cannot connect: no answer in time.".into(),
-        )),
+        Ok(Err(error)) => Err(ApiError::Offline(Code::CannotConnect.with(&[&error]))),
+        Err(_) => Err(ApiError::Offline(Code::ConnectTimeout.say())),
     }
 }
 
@@ -334,7 +333,7 @@ fn follow(link: &Mutex<Link>, refused: &watch::Sender<String>, event: Event) {
             if !matches!(*link, Link::Lost { .. }) {
                 *link = Link::Lost {
                     since: now(),
-                    error: "The connection was lost.".into(),
+                    error: Code::ConnectionLost.say(),
                 };
             }
         }

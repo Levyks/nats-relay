@@ -16,6 +16,7 @@ use bytes::Bytes;
 use futures_util::StreamExt as _;
 use futures_util::stream::{SelectAll, select_all};
 use queria_sqlite::prelude::*;
+use relay_api::Code;
 use relay_api::live::LiveMessage;
 use relay_api::messages::*;
 use relay_api::{ApiError, Blob, Caller, ClusterId, Gate, Handle, LiveEvent, Needs, Time, UserId};
@@ -48,20 +49,20 @@ fn invalid(text: impl Into<String>) -> ApiError {
 /// A subject as NATS takes it. Wildcards are for listening only.
 fn check_subject(subject: &str, wildcards: bool) -> Result<()> {
     if subject.is_empty() {
-        return Err(invalid("Enter a subject."));
+        return Err(invalid(Code::EnterSubject.say()));
     }
     if subject.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(invalid("A subject has no spaces."));
+        return Err(invalid(Code::SubjectSpaces.say()));
     }
     let tokens: Vec<_> = subject.split('.').collect();
     for (at, token) in tokens.iter().enumerate() {
         match *token {
-            "" => return Err(invalid("A subject has no empty part between dots.")),
+            "" => return Err(invalid(Code::SubjectEmptyPart.say())),
             "*" | ">" if !wildcards => {
-                return Err(invalid("A message goes to one subject, without * and >."));
+                return Err(invalid(Code::SubjectLiteral.say()));
             }
             ">" if at + 1 < tokens.len() => {
-                return Err(invalid("> only ends a subject."));
+                return Err(invalid(Code::SubjectTail.say()));
             }
             _ => {}
         }
@@ -114,9 +115,7 @@ impl Backend {
         let body = encode_draft(self, cluster, draft).await?;
         let nats = self.nats(cluster).await?;
         if nats.client.connection_state() != State::Connected {
-            return Err(ApiError::Offline(
-                "The connection to the cluster is lost. Nothing was sent.".into(),
-            ));
+            return Err(ApiError::Offline(Code::NothingSent.say()));
         }
         let (size, most) = (
             wire_size(&draft.headers, body.len()),
@@ -288,14 +287,12 @@ impl Backend {
         let found = self.drafts_of(cluster).await?;
         // Another's private draft is not said to exist, to anybody.
         let found = found.into_iter().find(|d| d.id == id && writer.sees(d));
-        let missing = || ApiError::NotFound("There is no such draft.".into());
+        let missing = || ApiError::NotFound(Code::NoDraft.say());
         let draft = found.ok_or_else(missing)?;
         if writer.admin || draft.owner_id == writer.id {
             Ok(draft)
         } else {
-            Err(ApiError::Forbidden(
-                "Only who saved a draft, or an administrator, may change it.".into(),
-            ))
+            Err(ApiError::Forbidden(Code::DraftOwner.say()))
         }
     }
 }
@@ -328,7 +325,7 @@ impl Handle<DraftSave> for Backend {
         let writer = self.writer(who).await?;
         let name = op.name.trim().to_owned();
         if name.is_empty() || name.chars().count() > 100 {
-            return Err(invalid("A draft has a name of 1 to 100 characters."));
+            return Err(invalid(Code::DraftNameLength.say()));
         }
         let body = serde_json::to_string(&op.draft)
             .map_err(|error| ApiError::Internal(error.to_string()))?;
@@ -454,9 +451,7 @@ impl Drop for Watch {
 /// The server's refusal of a subscription, naming the subject.
 fn refusal(error: &str) -> ApiError {
     let subject = error.split('"').nth(1).unwrap_or("a subject of this watch");
-    ApiError::Forbidden(format!(
-        "NATS does not let this connection subscribe to {subject}. Watching stopped."
-    ))
+    ApiError::Forbidden(Code::NatsSubscribe.with(&[&subject]))
 }
 
 /// A message as it came, already cut.
@@ -589,9 +584,7 @@ pub(crate) async fn listen(
         tap.left_out(dropped.swap(0, Ordering::Relaxed));
         // What passed while the connection was away is gone, and not counted.
         if statistics.connects.load(Ordering::Relaxed) > 1 {
-            return Err(ApiError::Offline(
-                "The connection was lost, so messages may be missing. Watch again.".into(),
-            ));
+            return Err(ApiError::Offline(Code::WatchLost.say()));
         }
         let Some(Arrived { at, message, size }) = arrived else {
             continue;

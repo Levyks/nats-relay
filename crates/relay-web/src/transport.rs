@@ -1,6 +1,7 @@
 //! Questions over `fetch`.
 
 use crate::socket::Live;
+use relay_api::Code;
 use relay_api::{ApiError, Listen};
 use relay_ui::{Reply, Sink, Transport};
 use std::cell::RefCell;
@@ -35,7 +36,7 @@ pub(crate) struct Web {
 }
 
 fn offline(_: JsValue) -> ApiError {
-    ApiError::Offline("The server of Relay cannot be reached.".into())
+    ApiError::Offline(Code::RelayUnreachable.say())
 }
 
 /// Sends `body` as JSON and gives the body of the answer.
@@ -64,12 +65,8 @@ pub(crate) async fn post(path: String, body: String) -> Result<String, ApiError>
         return Ok(text);
     }
     // The server sends the error as it is; a proxy in front of it may not.
-    Err(serde_json::from_str(&text).unwrap_or_else(|_| {
-        ApiError::Offline(format!(
-            "The server of Relay answered with {}.",
-            response.status()
-        ))
-    }))
+    Err(serde_json::from_str(&text)
+        .unwrap_or_else(|_| ApiError::Offline(Code::RelayAnswered.with(&[&response.status()]))))
 }
 
 impl Transport for Web {

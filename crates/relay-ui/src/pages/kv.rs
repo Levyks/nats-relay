@@ -668,7 +668,9 @@ fn key_list(place: Place) -> impl View {
                             LiveEvent::Ended { error } => {
                                 watching.set(false);
                                 if let Some(error) = error {
-                                    let text = translations().watch_ended(error.to_string()).get();
+                                    let text = translations()
+                                        .watch_ended(crate::words::shown(&error.to_string()))
+                                        .get();
                                     relay.toasts.danger(text);
                                 }
                             }

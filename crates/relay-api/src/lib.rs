@@ -14,11 +14,13 @@ pub mod live;
 pub mod messages;
 pub mod monitor;
 mod op;
+pub mod said;
 
 pub use access::{Caller, Level, User, UserId};
 pub use clusters::ClusterId;
 pub use live::{Listen, LiveEvent};
 pub use op::{ApiError, Gate, Handle, Needs, Op};
+pub use said::Code;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;

@@ -1,6 +1,7 @@
 //! What goes on by itself: a bounded queue between an area and a transport.
 
 use crate::{Backend, Result};
+use relay_api::Code;
 use relay_api::{ApiError, Caller, Listen, LiveEvent};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -79,7 +80,7 @@ pub(crate) async fn start(backend: &Backend, who: &Caller, what: Listen) -> Resu
         let error = tokio::select! {
             over = run(&backend, &who, what, tap) => over.err(),
             () = changed => Some(ApiError::Unavailable(
-                "The settings of this cluster changed, or it was forgotten.".into(),
+                Code::SettingsChanged.say(),
             )),
         };
         // The last word waits for room, so that it always arrives.

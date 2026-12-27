@@ -17,6 +17,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use limit::Limiter;
+use relay_api::Code;
 use relay_api::{ApiError, Caller, Op as _};
 use relay_backend::Backend;
 use serde::Deserialize;
@@ -303,9 +304,7 @@ fn too_many(wait: Duration) -> Response {
     let minutes = wait.as_secs().div_ceil(60).max(1);
     let mut response = refusal(
         StatusCode::TOO_MANY_REQUESTS,
-        &ApiError::Forbidden(format!(
-            "Too many attempts. Try again in {minutes} minutes."
-        )),
+        &ApiError::Forbidden(Code::TooManyAttempts.with(&[&minutes])),
     );
     response
         .headers_mut()

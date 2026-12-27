@@ -6,6 +6,7 @@ use crate::hub::Nats;
 use crate::read::indent;
 use crate::{Backend, Result};
 use futures_util::{StreamExt, TryStreamExt, stream};
+use relay_api::Code;
 use relay_api::jetstream::*;
 use relay_api::{ApiError, Caller, Handle};
 use serde_json::{Value, json};
@@ -136,10 +137,9 @@ impl Handle<ConsumerCreate> for Backend {
         } else {
             // Servers before 2.10 take no notice of "create" and would change one.
             if info(&nats, stream, &op.config.name).await.is_ok() {
-                return Err(ApiError::Conflict(format!(
-                    "There is a consumer {} already.",
-                    op.config.name
-                )));
+                return Err(ApiError::Conflict(
+                    Code::ConsumerExists.with(&[&op.config.name]),
+                ));
             }
             subject("CREATE", stream, &op.config.name)?
         };

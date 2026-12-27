@@ -3,6 +3,7 @@
 
 use crate::parts::{clock_ms, interrupted, steady, title_row, under_tabs, zone_name};
 use crate::payload::{decoded, hex, how};
+use crate::words::shown;
 use crate::{Page, Relay};
 use relay_api::decode::*;
 use relay_api::messages::Reading;
@@ -49,7 +50,7 @@ impl Screen {
                 LiveEvent::Dropped { count } => self.dropped.update(|n| *n += count),
                 LiveEvent::Interrupted => self.interrupted.set(true),
                 LiveEvent::Ended { error } => {
-                    self.failed.set(error.map(|e| e.to_string()));
+                    self.failed.set(error.map(|e| shown(&e.to_string())));
                     self.recording.set(false);
                 }
                 _ => {}

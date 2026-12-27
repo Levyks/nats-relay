@@ -90,8 +90,9 @@ pub(crate) fn partial(
                 lines.push(t.servers(*answered, *answered + named).get());
             }
             for (name, reason) in missing {
+                let reason = crate::words::shown(reason);
                 lines.push(if name.is_empty() {
-                    reason.clone()
+                    reason
                 } else {
                     format!("{name}: {reason}")
                 });
@@ -177,7 +178,7 @@ pub(crate) fn trouble(relay: Relay, problem: &Problem) -> String {
             .get()
         }
         Trouble::SlowConsumer { count: n } => t.slow_consumer(sagui_i18n::grouped(*n)).get(),
-        Trouble::ServerUnreachable { error } => t.unreachable(error.clone()).get(),
+        Trouble::ServerUnreachable { error } => t.unreachable(crate::words::shown(error)).get(),
     }
 }
 

@@ -4,6 +4,7 @@ use crate::hub::Nats;
 use crate::{Backend, Result};
 use async_nats::RequestErrorKind;
 use bytes::Bytes;
+use relay_api::Code;
 use relay_api::{ApiError, ClusterId, Time};
 use serde_json::Value;
 use std::sync::Arc;
@@ -21,10 +22,8 @@ pub(super) fn prefix(nats: &Nats) -> String {
 
 pub(super) fn lost(error: async_nats::RequestError) -> ApiError {
     match error.kind() {
-        RequestErrorKind::TimedOut => ApiError::Timeout("NATS did not answer in time.".into()),
-        RequestErrorKind::NoResponders => ApiError::Unavailable(
-            "JetStream does not answer here. It is not enabled for this account.".into(),
-        ),
+        RequestErrorKind::TimedOut => ApiError::Timeout(Code::NatsTimeout.say()),
+        RequestErrorKind::NoResponders => ApiError::Unavailable(Code::NoJetStream.say()),
         _ => ApiError::Nats(error.to_string()),
     }
 }
@@ -107,9 +106,7 @@ pub(super) fn rfc3339(time: Time) -> Result<String> {
 pub(super) fn name<'a>(what: &str, name: &'a str) -> Result<&'a str> {
     let bad = |c: char| c.is_whitespace() || c.is_control() || ".*>/\\".contains(c);
     if name.is_empty() || name.len() > 255 || name.chars().any(bad) {
-        return Err(ApiError::Invalid(format!(
-            "A {what} name has no spaces, dots, wildcards or slashes, and is not empty."
-        )));
+        return Err(ApiError::Invalid(Code::NameToken.with(&[&what])));
     }
     Ok(name)
 }
@@ -124,9 +121,7 @@ pub(super) fn subject(subject: &str) -> Result<&str> {
             && (*token != ">" || i == last)
     });
     if !fine {
-        return Err(ApiError::Invalid(format!(
-            "\u{201c}{subject}\u{201d} is not a subject: no spaces or empty parts, and > only at the end."
-        )));
+        return Err(ApiError::Invalid(Code::NotASubject.with(&[&subject])));
     }
     Ok(subject)
 }
