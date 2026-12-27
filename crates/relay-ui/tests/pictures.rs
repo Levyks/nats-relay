@@ -5,10 +5,8 @@
 mod common;
 
 use common::{cluster, signed_in};
-use relay_api::access::WhoAmI;
+use relay_api::ClusterId;
 use relay_api::clusters::ClusterList;
-use relay_api::{ApiError, ClusterId};
-use relay_ui::testing::Fake;
 use relay_ui::{Page, Route, root, theme};
 use sagui::headless::TestApp;
 use sagui::localization::packs;
@@ -20,21 +18,12 @@ fn pictures() {
         return;
     };
     std::fs::create_dir_all(&folder).unwrap();
-    let nobody = || {
-        Fake::new()
-            .signing_in()
-            .on::<WhoAmI>(|_| Err(ApiError::SignedOut))
-    };
     let somebody = || signed_in().on::<ClusterList>(|_| Ok(vec![cluster(1, "shop-eu")]));
-    let inside = Route::Cluster(ClusterId(1), Page::Overview);
-    let pages: [(&str, Fake, Route); 2] = [
-        ("sign-in", nobody(), Route::Clusters),
-        ("shell", somebody(), inside),
-    ];
-    for (name, fake, route) in pages {
+    let pages = [("shell", Route::Cluster(ClusterId(1), Page::Overview))];
+    for (name, route) in pages {
         for dark in [false, true] {
             for (width, height) in [(1280, 800), (420, 800)] {
-                let relay = fake.relay();
+                let relay = somebody().relay();
                 relay.router.replace(route.clone());
                 let mut ui = TestApp::builder()
                     .size(width, height)

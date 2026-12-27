@@ -2,7 +2,7 @@
 
 use crate::{Client, Relay, Reply, Sink, Transport};
 use relay_api::{ApiError, Listen, Op};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -15,6 +15,7 @@ pub struct Fake {
     asked: Rc<RefCell<Vec<(&'static str, String)>>>,
     sinks: Rc<RefCell<Vec<(Listen, Sink)>>>,
     signs_in: bool,
+    signed_out: Rc<Cell<u32>>,
 }
 
 impl Fake {
@@ -36,6 +37,11 @@ impl Fake {
     pub fn signing_in(mut self) -> Self {
         self.signs_in = true;
         self
+    }
+
+    /// How often the page for signing in was asked for.
+    pub fn signed_out_times(&self) -> u32 {
+        self.signed_out.get()
     }
 
     /// The questions of a kind so far.
@@ -62,6 +68,10 @@ impl Fake {
 impl Transport for Fake {
     fn signs_in(&self) -> bool {
         self.signs_in
+    }
+
+    fn signed_out(&self) {
+        self.signed_out.set(self.signed_out.get() + 1);
     }
 
     fn call(&self, name: &'static str, body: String) -> Reply<String> {

@@ -202,18 +202,26 @@ fn the_audit_log_and_the_settings_fit() {
 }
 
 #[test]
-fn signing_in_asks_who_it_is_again() {
-    for width in WIDTHS {
-        let fake = Fake::new()
-            .signing_in()
-            .on::<WhoAmI>(|_| Err(ApiError::SignedOut));
-        let (_, mut ui) = open(&fake, Route::Clusters, width);
-        ui.expect_no_overflow();
-        ui.assert_accessible();
-        ui.input("Name").fill("admin");
-        ui.input("Password").fill("correct horse");
-        ui.button("Sign in").click();
-        ui.run_tasks();
-        assert_eq!(fake.asked::<WhoAmI>().len(), 2);
-    }
+fn without_a_session_the_page_for_signing_in_is_asked_for() {
+    let gone = std::rc::Rc::new(std::cell::Cell::new(false));
+    let now = gone.clone();
+    let who = web();
+    let fake = who.on::<WhoAmI>(move |_| {
+        if now.get() {
+            return Err(ApiError::SignedOut);
+        }
+        Ok(Me {
+            user: Some(user(1, "admin", true)),
+            can_add_clusters: true,
+            version: "test".into(),
+        })
+    });
+    let (_, mut ui) = open(&fake, Route::Clusters, 1280);
+    assert_eq!(fake.signed_out_times(), 0);
+    gone.set(true);
+    ui.button("Sign out").click();
+    ui.run_tasks();
+    assert_eq!(fake.signed_out_times(), 1);
+    // Nothing of the one who was here stays on the screen.
+    ui.by_text("prod").expect_count(0);
 }

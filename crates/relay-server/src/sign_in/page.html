@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Relay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/sign-in/style.css">
+<script src="/sign-in/script.js"></script>
+</head>
+<body data-console="{console}">
+<div class="banner">
+  <div class="wave" id="wave" aria-hidden="true"></div>
+  <div class="mark">
+    <svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9"/><path transform="translate(8 8) scale(.75)" d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></svg>
+    <span>Relay</span>
+  </div>
+  <p class="promise" data-t="promise">See what your NATS is doing.</p>
+  <p class="more" data-t="promise_text">Streams, consumers, connections and live messages of all your clusters, in one place.</p>
+</div>
+<main>
+  <div class="tools">
+    <div class="languages" role="group" data-label="language" aria-label="Language">
+      <button type="button" lang="en" data-language="en" aria-label="English">EN</button>
+      <button type="button" lang="pt-BR" data-language="pt-BR" aria-label="Português">PT</button>
+    </div>
+    <button type="button" class="quiet" id="theme" data-label="theme" aria-label="Light or dark">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+    </button>
+  </div>
+  <!-- POST, so that a password never gets into an address if the script did not load. -->
+  <form method="post" id="form" novalidate>
+    <div class="mark">
+      <svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9"/><path transform="translate(8 8) scale(.75)" d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/></svg>
+      <span>Relay</span>
+    </div>
+    <h1 data-t="title">Sign in</h1>
+    <p class="muted" data-t="subtitle">Use the account your administrator gave you.</p>
+    <label for="name" data-t="name">Name</label>
+    <input id="name" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus aria-describedby="name-error">
+    <p class="wrong" id="name-error" hidden></p>
+    <label for="password" data-t="password">Password</label>
+    <div class="field">
+      <input id="password" name="password" type="password" autocomplete="current-password" aria-describedby="password-error">
+      <button type="button" id="show" aria-controls="password" data-t="show">Show</button>
+    </div>
+    <p class="wrong" id="password-error" hidden></p>
+    <div class="check">
+      <input type="checkbox" id="remember" aria-describedby="remember-hint">
+      <label for="remember" data-t="remember">Keep me signed in</label>
+      <p class="caption" id="remember-hint" data-t="remember_hint">For 90 days on this computer. Leave it off on a shared one.</p>
+    </div>
+    <div class="failed" id="failed" role="alert" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>
+      <span id="why"></span>
+    </div>
+    <button type="submit" id="enter"><span class="spinner" aria-hidden="true"></span><span data-t="enter">Sign in</span></button>
+    <noscript><p class="muted">Relay needs JavaScript and WebAssembly.</p></noscript>
+  </form>
+</main>
+</body>
+</html>

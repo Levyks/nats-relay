@@ -29,10 +29,9 @@ pub trait Transport: 'static {
         false
     }
 
-    /// `remember` keeps the session when the browser is closed.
-    fn sign_in(&self, _name: String, _password: String, _remember: bool) -> Reply<()> {
-        Box::pin(async { Ok(()) })
-    }
+    /// Told when nobody is signed in, to bring the page where people do that. It is
+    /// not one of these screens.
+    fn signed_out(&self) {}
 
     fn sign_out(&self) -> Reply<()> {
         Box::pin(async { Ok(()) })

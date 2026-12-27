@@ -1,0 +1,224 @@
+/* The colours and sizes of `relay_ui::theme`, for the one page that is not drawn
+   by sagui. Whoever changes them there changes them here. */
+:root {
+  color-scheme: light;
+  --window: #f8f8fb;
+  --surface: #fff;
+  --hover: #ececf1;
+  --text: #17171b;
+  --muted: #60616b;
+  --control: #82838f;
+  --field: #c3c4ce;
+  --hairline: #e3e3e8;
+  --accent: #674acd;
+  --on-accent: #fff;
+  --accent-hover: #5a3ec0;
+  --accent-pressed: #4b2fae;
+  --focus: #674acd40;
+  --danger: #b42330;
+  --danger-soft: #fdecee;
+  --segments: #ececf1;
+  --segment: #fff;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --window: #15151a;
+  --surface: #1f1f25;
+  --hover: #34343e;
+  --text: #f6f6fa;
+  --muted: #b1b0bd;
+  --control: #868694;
+  --field: #4a4a56;
+  --hairline: #33333a;
+  --accent: #b5a2ff;
+  --on-accent: #221844;
+  --accent-hover: #c4b5ff;
+  --accent-pressed: #d2c7ff;
+  --focus: #b5a2ff40;
+  --danger: #ff97a0;
+  --danger-soft: #46252b;
+  --segments: #15151a;
+  --segment: #3e3e49;
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+body {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  background: var(--window);
+  color: var(--text);
+  font: 14px/20px "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif;
+}
+
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.mark { display: flex; align-items: center; gap: 12px; font-size: 16px; line-height: 22px; font-weight: 600; }
+.logo { width: 34px; height: 34px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
+.logo rect { fill: #674acd; stroke: none; }
+
+.banner {
+  display: none;
+  position: relative;
+  overflow: hidden;
+  padding: 48px;
+  background: linear-gradient(to top right, #1e1547, #674acd);
+  color: #fff;
+}
+.banner > :not(.wave) { position: relative; }
+.banner .logo rect { fill: #ffffff26; }
+.promise { margin-top: auto; font-size: 34px; line-height: 42px; font-weight: 700; text-wrap: balance; }
+.more { margin-top: 14px; max-width: 34em; font-size: 16px; line-height: 25px; color: #d5ccf7; }
+
+.wave { position: absolute; inset: 0; }
+.wave i {
+  position: absolute;
+  width: 10px;
+  border-radius: 5px;
+  background: #fff;
+  animation: breathe 5s ease-in-out infinite alternate;
+}
+@keyframes breathe { to { transform: scaleY(.72); } }
+
+main { display: flex; flex-direction: column; min-width: 0; }
+.tools { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 16px; }
+
+.languages {
+  display: flex;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--segments);
+}
+.languages button { padding: 0 14px; border: 0; border-radius: 5px; background: none; }
+.languages button[aria-pressed="true"] { background: var(--segment); font-weight: 600; box-shadow: 0 1px 2px #00000028; }
+.quiet { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 7px; background: none; }
+.quiet:hover { background: var(--hover); }
+.quiet svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+form { width: 100%; max-width: 408px; margin: 24px auto; padding: 0 24px; }
+form .mark { margin-bottom: 24px; }
+h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
+.muted { color: var(--muted); margin-top: 4px; }
+.caption { color: var(--muted); font-size: 12px; line-height: 16px; }
+
+form > label { display: block; margin: 18px 0 4px; font-size: 13px; line-height: 18px; font-weight: 600; }
+.muted + label { margin-top: 24px; }
+#name, #password {
+  display: block;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--field);
+  border-radius: 7px;
+  background: var(--surface);
+}
+#name:focus, #password:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 2px var(--focus); }
+#name[aria-invalid="true"], #password[aria-invalid="true"] { border-color: var(--danger); }
+/* A browser paints what it filled in itself in a colour of its own. */
+input:-webkit-autofill {
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  box-shadow: inset 0 0 0 40px var(--surface);
+}
+input:-webkit-autofill:focus { box-shadow: 0 0 0 2px var(--focus), inset 0 0 0 40px var(--surface); }
+.field { position: relative; }
+.field #password { padding-right: 76px; }
+#password::-ms-reveal { display: none; }
+#show {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+}
+#show:hover { text-decoration: underline; }
+.wrong { margin-top: 4px; color: var(--danger); font-size: 12px; line-height: 16px; }
+
+.check { display: grid; grid-template-columns: 16px 1fr; gap: 4px 8px; align-items: center; margin: 22px 0 16px; }
+.check label { cursor: pointer; }
+.check .caption { grid-column: 2; }
+#remember {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  background: var(--surface);
+  cursor: pointer;
+}
+#remember:checked { border-color: var(--accent); background: var(--accent); }
+#remember:checked::after {
+  content: "";
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.failed {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--danger-soft);
+}
+.failed svg { flex: none; width: 18px; height: 20px; fill: none; stroke: var(--danger); stroke-width: 2; stroke-linecap: round; }
+
+#enter {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+#enter:hover { background: var(--accent-hover); }
+#enter:active { background: var(--accent-pressed); }
+#enter[aria-busy="true"] { opacity: .75; cursor: default; }
+.spinner { display: none; width: 14px; height: 14px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite; }
+[aria-busy="true"] .spinner { display: block; }
+@keyframes turn { to { transform: rotate(1turn); } }
+
+@media (min-width: 900px) {
+  body { grid-template-columns: 1.1fr 1fr; }
+  .banner { display: flex; flex-direction: column; }
+  form .mark { display: none; }
+  /* A little above the middle, where the eye expects it. */
+  main::after { content: ""; flex: 3; }
+  .tools + form { margin-top: 0; }
+  main { position: relative; }
+  .tools { position: absolute; inset: 0 0 auto auto; }
+  main::before { content: ""; flex: 2; min-height: 66px; }
+}
+
+@media (max-width: 899px) and (pointer: coarse) {
+  /* A finger needs more room, and iOS zooms into a field with smaller text. */
+  #name, #password { height: 44px; font-size: 16px; }
+  #enter { height: 44px; }
+  .check label { padding: 6px 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave i { animation: none; }
+}

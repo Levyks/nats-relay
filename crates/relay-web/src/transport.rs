@@ -93,14 +93,12 @@ impl Transport for Web {
         true
     }
 
-    fn sign_in(&self, name: String, password: String, remember: bool) -> Reply<()> {
-        let body = serde_json::json!({
-            "name": name,
-            "password": password,
-            "remember": remember,
-        })
-        .to_string();
-        Box::pin(async move { post("/api/sign-in".into(), body).await.map(drop) })
+    /// Without a session the server answers every address with its sign-in page.
+    fn signed_out(&self) {
+        self.live.close();
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().reload();
+        }
     }
 
     fn sign_out(&self) -> Reply<()> {

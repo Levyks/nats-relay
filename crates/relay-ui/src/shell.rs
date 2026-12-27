@@ -63,8 +63,10 @@ pub fn root(relay: Relay) -> impl View {
         }
     });
     let inside = me.view(move |who: Option<relay_api::access::Me>| match who {
-        // Signing in and out both ask again who it is, by `me_changed`.
-        None => pages::sign_in::screen(relay).boxed(),
+        None => {
+            relay.client().transport().signed_out();
+            spacer().boxed()
+        }
         Some(_) => stack![keep_clusters(relay), sidebar(relay), palette(relay)].boxed(),
     });
     Effect::new(move || {
@@ -221,10 +223,7 @@ fn sidebar(relay: Relay) -> impl View {
     )
 }
 
-/// The name, which is the same in every language.
-pub(crate) const APP: &str = "Relay";
-
-pub(crate) fn logo() -> impl View {
+fn logo() -> impl View {
     let white = icon(icons::AUDIO_LINES).color(Color::WHITE).size(18.0);
     border(white)
         .padding(Insets::uniform(8.0))
@@ -284,7 +283,7 @@ fn cluster_page(relay: Relay, id: ClusterId, page: Page) -> AnyView {
 }
 
 /// Which of the two languages is on.
-pub(crate) fn language(relay: Relay) -> impl View {
+fn language(relay: Relay) -> impl View {
     let chosen = Binding::new(
         move || {
             relay
@@ -379,7 +378,7 @@ fn top_bar(relay: Relay) -> impl View {
 }
 
 /// Switches between light and dark.
-pub(crate) fn theme_button(relay: Relay) -> impl View {
+fn theme_button(relay: Relay) -> impl View {
     let t = translations().top;
     // What is on screen: until the user chooses, the theme is that of the system.
     let system = system_dark();

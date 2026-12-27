@@ -17,7 +17,6 @@ pub(crate) mod profiles;
 pub(crate) mod schemas;
 pub(crate) mod servers;
 pub(crate) mod settings;
-pub(crate) mod sign_in;
 pub(crate) mod streams;
 pub(crate) mod subjects;
 pub(crate) mod users;

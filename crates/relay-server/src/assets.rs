@@ -59,7 +59,47 @@ fn accepts(headers: &HeaderMap, coding: &str) -> bool {
         })
 }
 
-/// The file at `path`, or else the page, for every other path is one of its pages.
+/// The page for who is not signed in, at whatever address was asked for.
+pub(crate) fn sign_in() -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+        (header::CACHE_CONTROL, "no-store"),
+    ];
+    // What the console consists of, which this page loads ahead.
+    let index = file("index.html").unwrap_or_default();
+    let index = String::from_utf8_lossy(&index);
+    let files: Vec<&str> = index
+        .split('"')
+        .filter(|part| part.starts_with('/') && part.len() > 1)
+        .collect();
+    let page = include_str!("sign_in/page.html").replace("{console}", &files.join(" "));
+    (headers, page).into_response()
+}
+
+/// What the sign-in page needs. Without a hash in their names they are asked for
+/// each time, so that they always fit the page.
+fn beside_sign_in(name: &str) -> Option<&'static str> {
+    match name {
+        "sign-in/style.css" => Some(include_str!("sign_in/style.css")),
+        "sign-in/script.js" => Some(include_str!("sign_in/script.js")),
+        _ => None,
+    }
+}
+
+/// The file at `path`, if it is one and not a page.
+pub(crate) fn named(path: &str, headers: &HeaderMap) -> Option<Response> {
+    let asked = path.trim_start_matches('/');
+    if let Some(text) = beside_sign_in(asked) {
+        let headers = [
+            (header::CONTENT_TYPE, kind(asked)),
+            (header::CACHE_CONTROL, "no-cache"),
+        ];
+        return Some((headers, text).into_response());
+    }
+    (asked != "index.html" && file(asked).is_some()).then(|| serve(path, headers))
+}
+
+/// The file at `path`, or else the console, for every other path is one of its pages.
 pub(crate) fn serve(path: &str, headers: &HeaderMap) -> Response {
     let asked = path.trim_start_matches('/');
     let (name, plain) = match file(asked).filter(|_| asked != "index.html") {
@@ -74,8 +114,9 @@ pub(crate) fn serve(path: &str, headers: &HeaderMap) -> Response {
         return (headers, NOT_BUILT).into_response();
     };
     // Everything but the page has the hash of its contents in its name.
+    // The page is not kept: without a session the same address is the sign-in page.
     let cache = if name == "index.html" {
-        "no-cache"
+        "no-store"
     } else {
         "public, max-age=31536000, immutable"
     };

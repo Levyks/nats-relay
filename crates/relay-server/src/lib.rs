@@ -497,7 +497,12 @@ async fn listen(
         })
 }
 
-async fn page(method: Method, uri: Uri, headers: HeaderMap) -> Response {
+async fn page(
+    State(server): State<Server>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
     let path = uri.path();
     if path == "/api" || path.starts_with("/api/") {
         return failed(ApiError::NotFound("There is nothing here.".into()));
@@ -505,5 +510,12 @@ async fn page(method: Method, uri: Uri, headers: HeaderMap) -> Response {
     if !matches!(method, Method::GET | Method::HEAD) {
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
     }
-    assets::serve(path, &headers)
+    if let Some(file) = assets::named(path, &headers) {
+        return file;
+    }
+    // Decided here and not in the console, so that only one of the two is loaded.
+    match server.caller(&headers).await {
+        Err(ApiError::SignedOut) => assets::sign_in(),
+        _ => assets::serve(path, &headers),
+    }
 }
