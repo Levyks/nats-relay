@@ -3,6 +3,7 @@
 
 use crate::parts::{page, title_row};
 use crate::payload::how;
+use crate::words::{Failed, tell};
 use crate::{Relay, Route};
 use relay_api::ClusterId;
 use relay_api::decode::*;
@@ -23,7 +24,7 @@ struct Screen {
     draft: RwSignal<Option<Profile>>,
     /// The form as it was opened.
     original: RwSignal<Option<Profile>>,
-    failed: RwSignal<Option<String>>,
+    failed: RwSignal<Option<Failed>>,
     importing: RwSignal<Option<String>>,
     deleting: RwSignal<Option<(i64, String)>>,
     types: RwSignal<Vec<String>>,
@@ -329,8 +330,8 @@ fn editor(screen: Screen, list: Load<Vec<Profile>>) -> impl View {
         screen.relay.toasts.success(t.saved.get());
         screen.close();
         list.refresh();
-    })
-    .on_error(move |message| screen.failed.set(Some(message)));
+    });
+    let save = tell(save, screen.failed);
     let name = field(screen, |p| p.name.clone(), |p, v| p.name = v);
     let has_calls = Binding::new(
         move || {
@@ -371,7 +372,7 @@ fn editor(screen: Screen, list: Load<Vec<Profile>>) -> impl View {
         .gap(8)
     };
     let error = dyn_view(
-        move || screen.failed.get(),
+        move || screen.failed.get().map(|e| e.to_string()),
         |error| match error {
             Some(error) => info_bar(error.clone()).danger().boxed(),
             None => col![].boxed(),

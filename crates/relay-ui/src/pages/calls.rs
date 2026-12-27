@@ -3,7 +3,7 @@
 
 use crate::parts::{clock_ms, interrupted, steady, title_row, under_tabs, zone_name};
 use crate::payload::{decoded, hex, how};
-use crate::words::shown;
+use crate::words::{Failed, tell};
 use crate::{Page, Relay};
 use relay_api::decode::*;
 use relay_api::messages::Reading;
@@ -32,7 +32,7 @@ struct Screen {
     tab: RwSignal<usize>,
     recording: RwSignal<bool>,
     dropped: RwSignal<u64>,
-    failed: RwSignal<Option<String>>,
+    failed: RwSignal<Option<Failed>>,
     interrupted: RwSignal<bool>,
     importing: RwSignal<bool>,
 }
@@ -50,7 +50,7 @@ impl Screen {
                 LiveEvent::Dropped { count } => self.dropped.update(|n| *n += count),
                 LiveEvent::Interrupted => self.interrupted.set(true),
                 LiveEvent::Ended { error } => {
-                    self.failed.set(error.map(|e| shown(&e.to_string())));
+                    self.failed.set(error.map(Failed));
                     self.recording.set(false);
                 }
                 _ => {}
@@ -105,8 +105,8 @@ pub fn screen(relay: Relay, cluster: ClusterId, call: Option<String>) -> impl Vi
         }
     });
     Effect::new(move || {
-        if let Some(error) = list.error() {
-            screen.failed.set(Some(error));
+        if let Some(error) = list.error_as::<Failed>() {
+            screen.failed.set(Some((*error).clone()));
         }
     });
     // Listening lasts as long as this view, which is while recording is on.
@@ -207,7 +207,7 @@ fn header(screen: Screen) -> impl View {
 /// Why there is nothing new, below the list so that nothing moves.
 fn failed(screen: Screen) -> impl View {
     dyn_view(
-        move || screen.failed.get(),
+        move || screen.failed.get().map(|e| e.to_string()),
         |failed| match failed {
             Some(error) => info_bar(error.clone())
                 .title(translations().page.ended)
@@ -671,7 +671,7 @@ fn read_capture(json: &str) -> Result<Vec<CapturedFrame>, String> {
 
 fn import_dialog(screen: Screen) -> impl View {
     let t = translations().page;
-    let failed = signal(None::<String>);
+    let failed = signal(None::<Failed>);
     let json = signal(String::new());
     let refresh = task(move |()| {
         screen.relay.call(CallList {
@@ -693,8 +693,8 @@ fn import_dialog(screen: Screen) -> impl View {
         screen.frame.set(Some(0));
         screen.selected.set(Some(id));
         refresh.run(());
-    })
-    .on_error(move |message| failed.set(Some(message)));
+    });
+    let add = tell(add, failed);
     dialog(screen.importing, move || {
         failed.set(None);
         let choose = move || {
@@ -706,7 +706,7 @@ fn import_dialog(screen: Screen) -> impl View {
                 }
             };
             if let Err(error) = system::pick_files(picker, done) {
-                failed.set(Some(error.to_string()));
+                failed.set(Some(Failed::because(error.to_string())));
             }
         };
         let accept = move || match read_capture(&json.get_untracked()) {
@@ -714,10 +714,10 @@ fn import_dialog(screen: Screen) -> impl View {
                 failed.set(None);
                 add.run(frames);
             }
-            Err(error) => failed.set(Some(t.bad_json(error).get())),
+            Err(error) => failed.set(Some(Failed::because(t.bad_json(error).get()))),
         };
         let error = dyn_view(
-            move || failed.get(),
+            move || failed.get().map(|e| e.to_string()),
             |error| match error {
                 Some(error) => info_bar(error.clone()).danger().boxed(),
                 None => col![].boxed(),

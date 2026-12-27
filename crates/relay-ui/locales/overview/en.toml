@@ -26,7 +26,7 @@ messages = "Messages per second"
 bytes = "Bytes per second"
 inbound = "In"
 outbound = "Out"
-zone = "Times of the charts are in {zone}."
+zone = "The charts show your local time."
 empty = "No samples yet. Relay records them while it watches the cluster."
 
 [attention]

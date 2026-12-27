@@ -7,6 +7,7 @@ use crate::parts::{
     trail, under_tabs,
 };
 use crate::payload::{payload_view, to_lab};
+use crate::words::Failed;
 use crate::{Page, Relay, Route};
 use relay_api::jetstream::Storage;
 use relay_api::kv::*;
@@ -1363,7 +1364,7 @@ fn editor(place: Place, read: Option<Revision>) -> impl View {
                     size,
                 }),
                 // Only a change of a key that was read can be settled here.
-                Err(ApiError::Conflict(_)) if matches!(expect, Expect::Revision { .. }) => {
+                Err(Failed(ApiError::Conflict(_))) if matches!(expect, Expect::Revision { .. }) => {
                     Ok(Saved::Changed)
                 }
                 Err(error) => Err(error),

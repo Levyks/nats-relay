@@ -18,6 +18,7 @@ pub use client::{Client, Reply, Sink, Transport};
 pub use relay::Relay;
 pub use route::{Page, Route, StreamTab};
 pub use shell::{root, theme};
+pub use words::Failed;
 
 use sagui::localization::{Localization, packs};
 

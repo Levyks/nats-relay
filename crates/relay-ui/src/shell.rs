@@ -4,6 +4,7 @@
 use crate::pages;
 use crate::relay::Relay;
 use crate::route::{Page, Route};
+use crate::words::Failed;
 use relay_api::access::{PreferencesGet, WhoAmI};
 use relay_api::clusters::{ClusterList, Link};
 use relay_api::{ApiError, ClusterId};
@@ -47,7 +48,7 @@ pub fn root(relay: Relay) -> impl View {
         let answer = relay.call(WhoAmI {});
         async move {
             match answer.await {
-                Err(ApiError::SignedOut) => Ok(None),
+                Err(Failed(ApiError::SignedOut)) => Ok(None),
                 other => other.map(Some),
             }
         }
@@ -60,7 +61,7 @@ pub fn root(relay: Relay) -> impl View {
             .flatten()
             .map(|who| (who, relay.call(PreferencesGet {})));
         async move {
-            Ok::<_, ApiError>(match ask {
+            Ok::<_, Failed>(match ask {
                 Some((who, answer)) => Some((who, answer.await.ok())),
                 None => None,
             })

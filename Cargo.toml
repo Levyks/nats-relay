@@ -14,7 +14,7 @@ relay-backend = { path = "crates/relay-backend" }
 relay-decode = { path = "crates/relay-decode" }
 relay-ui = { path = "crates/relay-ui" }
 
-# 0.6.0 at commit 384ee2f5, by path until it is published.
+# 0.6.0 at commit 563f39f6, by path until it is published.
 sagui = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui", default-features = false, features = ["icons", "locale-en", "locale-pt-br"] }
 sagui-icons = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui-icons" }
 sagui-charts = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui-charts" }

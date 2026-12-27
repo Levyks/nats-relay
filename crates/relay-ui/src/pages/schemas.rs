@@ -3,6 +3,7 @@
 
 use crate::Relay;
 use crate::parts::title_row;
+use crate::words::{Failed, tell};
 use relay_api::ClusterId;
 use relay_api::decode::*;
 use sagui::prelude::*;
@@ -46,7 +47,7 @@ struct Page {
     selected: RwSignal<Option<String>>,
     /// The files about to be added. Empty while the dialog is closed.
     adding: RwSignal<Vec<SchemaFile>>,
-    failed: RwSignal<Option<String>>,
+    failed: RwSignal<Option<Failed>>,
     deleting: RwSignal<Option<String>>,
     paths: RwSignal<Vec<String>>,
 }
@@ -332,8 +333,8 @@ fn add_dialog(page: Page, list: Load<Vec<Schema>>) -> impl View {
         page.relay.toasts.success(t.added(count).get());
         page.adding.set(Vec::new());
         list.refresh();
-    })
-    .on_error(move |message| page.failed.set(Some(message)));
+    });
+    let add = tell(add, page.failed);
     let open = Binding::new(
         move || page.adding.with(|a| !a.is_empty()),
         move |open: bool| {
@@ -388,7 +389,7 @@ fn add_dialog(page: Page, list: Load<Vec<Schema>>) -> impl View {
         }
         let fields = scroll_viewer(column(fields).gap(10).stretch()).max_height(420.0);
         let error = dyn_view(
-            move || page.failed.get(),
+            move || page.failed.get().map(|e| e.to_string()),
             |error| match error {
                 Some(error) => info_bar(error.clone())
                     .title(translations().page.failed)

@@ -2,6 +2,7 @@
 //! and forgetting it.
 
 use super::{level_name, translations};
+use crate::words::Failed;
 use crate::{Relay, Route, parts};
 use relay_api::access::{GrantList, GrantSet, User, UserId, UserNames};
 use relay_api::clusters::*;
@@ -174,10 +175,14 @@ fn section(title: sagui_i18n::Text, content: impl View + 'static) -> impl View {
 fn editor(relay: Relay, id: Option<ClusterId>, config: ClusterConfig) -> impl View {
     let t = translations().form;
     let fields = Fields::new(&config, id.is_some());
-    let result = signal(None::<Result<TestResult, String>>);
+    let result = signal(None::<Result<TestResult, Failed>>);
     let test = task(move |config: ClusterConfig| relay.call(ClusterTest { config, like: id }))
-        .on_success(move |found| result.set(Some(Ok(found))))
-        .on_error(move |error| result.set(Some(Err(error))));
+        .on_success(move |found| result.set(Some(Ok(found))));
+    test.on_error(move |text| {
+        let error = test.error_as::<Failed>();
+        let error = error.map_or_else(|| Failed::because(text), |e| (*e).clone());
+        result.set(Some(Err(error)));
+    });
     let add = task(move |config: ClusterConfig| relay.call(ClusterAdd { config })).on_success(
         move |_| {
             relay.clusters_changed.update(|n| *n += 1);
@@ -256,7 +261,10 @@ fn editor(relay: Relay, id: Option<ClusterId>, config: ClusterConfig) -> impl Vi
             move || failed().is_some(),
             info_bar(move || failed().unwrap_or_default()).danger(),
         ),
-        dyn_view(move || result.get(), |result| test_result(result.as_ref())),
+        dyn_view(
+            move || result.get().map(|r| r.map_err(|e| e.to_string())),
+            |result| test_result(result.as_ref())
+        ),
         wrap_panel((
             submit_button(save).busy(move || add.busy() || change.busy()),
             button(t.test)

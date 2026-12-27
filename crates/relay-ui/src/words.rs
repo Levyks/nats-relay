@@ -1,8 +1,9 @@
-//! What Relay's backend says of itself, in the language of the screen. Every answer
-//! that failed passes here, so that the screens show it as it comes.
+//! What Relay's backend says of itself, in the language of the screen.
 
 use relay_api::{ApiError, Code};
-use sagui::core::reactive::untracked;
+use sagui::prelude::*;
+use std::fmt;
+use std::sync::LazyLock;
 
 sagui_i18n::load! {
     en: "locales/said/en.toml",
@@ -93,11 +94,6 @@ fn sentence(code: Code) -> sagui_i18n::Text {
     }
 }
 
-/// The sentences of one language, which an answer can take with it to where it
-/// arrives. Only the thread of the screen knows the language.
-#[derive(Clone)]
-pub(crate) struct Words(Vec<(Code, String)>);
-
 /// Where the values of `template` are in `text`, if `text` is that sentence.
 fn values<'a>(template: &str, text: &'a str) -> Option<Vec<(usize, &'a str)>> {
     let mut parts = template.split('{');
@@ -119,57 +115,60 @@ fn values<'a>(template: &str, text: &'a str) -> Option<Vec<(usize, &'a str)>> {
     rest.is_empty().then_some(found)
 }
 
-impl Words {
-    /// Of the language that is on now. Call on the thread of the screen.
-    pub fn now() -> Self {
-        // Not followed: a question is not asked again for another language.
-        let mut all: Vec<_> = untracked(|| {
-            let all = Code::ALL.iter();
-            all.map(|code| (*code, sentence(*code).get())).collect()
-        });
-        // The one that says the most first: it is the closest.
-        all.sort_by_key(|(code, _)| {
-            let said = code.english();
-            std::cmp::Reverse(said.len() - said.matches('{').count() * 3)
-        });
-        Self(all)
-    }
+/// The one that says the most first: it is the closest.
+static CODES: LazyLock<Vec<Code>> = LazyLock::new(|| {
+    let mut all = Code::ALL.to_vec();
+    all.sort_by_key(|code| {
+        let said = code.english();
+        std::cmp::Reverse(said.len() - said.matches('{').count() * 3)
+    });
+    all
+});
 
-    /// `text` in this language, or as it is where it is not a sentence of Relay's.
-    pub fn say(&self, text: &str) -> String {
-        for (code, ours) in &self.0 {
-            if let Some(found) = values(code.english(), text) {
-                let mut out = ours.clone();
-                for (number, value) in found {
-                    out = out.replace(&format!("{{{number}}}"), value);
-                }
-                return out;
+/// `text` in the language of the screen, which is followed, or as it is where it is not
+/// a sentence of Relay's. Call on the thread of the screen.
+pub(crate) fn shown(text: &str) -> String {
+    for code in CODES.iter().copied() {
+        if let Some(found) = values(code.english(), text) {
+            let mut out = sentence(code).get();
+            for (number, value) in found {
+                out = out.replace(&format!("{{{number}}}"), value);
             }
+            return out;
         }
-        text.to_owned()
     }
+    text.to_owned()
+}
 
-    /// The error with its text in this language; the kind of error stays.
-    pub fn error(&self, error: ApiError) -> ApiError {
-        use ApiError as E;
-        match error {
-            E::Forbidden(t) => E::Forbidden(self.say(&t)),
-            E::NotFound(t) => E::NotFound(self.say(&t)),
-            E::Invalid(t) => E::Invalid(self.say(&t)),
-            E::Conflict(t) => E::Conflict(self.say(&t)),
-            E::Timeout(t) => E::Timeout(self.say(&t)),
-            E::Offline(t) => E::Offline(self.say(&t)),
-            E::Unavailable(t) => E::Unavailable(self.say(&t)),
-            E::Internal(t) => E::Internal(self.say(&t)),
-            // NATS's own words, and those without any.
-            other @ (E::Nats(_) | E::SignedOut | E::NoResponders) => other,
-        }
+/// Why something failed. It is worded when it is shown, so that it changes with the
+/// language while it is on screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failed(pub ApiError);
+
+impl Failed {
+    /// With words of the screen itself.
+    pub(crate) fn because(text: impl Into<String>) -> Self {
+        Self(ApiError::Invalid(text.into()))
     }
 }
 
-/// `text` in the language that is on now.
-pub(crate) fn shown(text: &str) -> String {
-    Words::now().say(text)
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&shown(&self.0.to_string()))
+    }
+}
+
+/// Puts the error of `action` into `failed`, where something else can take it away.
+pub(crate) fn tell<A: 'static, T: 'static>(
+    action: Action<A, T>,
+    failed: RwSignal<Option<Failed>>,
+) -> Action<A, T> {
+    action.on_error(move |text| {
+        let error = action.error_as::<Failed>();
+        failed.set(Some(
+            error.map_or_else(|| Failed::because(text), |e| (*e).clone()),
+        ));
+    })
 }
 
 #[cfg(test)]
@@ -177,12 +176,12 @@ mod tests {
     use super::*;
     use sagui::headless::TestApp;
     use sagui::localization::packs;
-    use sagui::prelude::*;
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    fn in_language(portuguese: bool) -> Words {
-        let found = Rc::new(RefCell::new(None));
+    /// What is shown for each of `texts` in that language.
+    fn in_language(portuguese: bool, texts: Vec<String>) -> Vec<String> {
+        let found = Rc::new(RefCell::new(Vec::new()));
         let keep = found.clone();
         let locale = if portuguese {
             packs::brazilian_portuguese()
@@ -190,21 +189,24 @@ mod tests {
             packs::english()
         };
         let _ui = TestApp::builder().locale(locale).mount(move || {
-            *keep.borrow_mut() = Some(Words::now());
+            *keep.borrow_mut() = texts.iter().map(|text| shown(text)).collect();
             text("")
         });
-        found.take().expect("the view was built")
+        found.take()
     }
 
     /// Every sentence, in both languages, with something put in.
     #[test]
     fn every_sentence_is_known_again_in_both_languages() {
-        let (english, portuguese) = (in_language(false), in_language(true));
-        for code in Code::ALL.iter().copied() {
-            let said = code.with(&[&"zebra", &"4321"]);
-            assert_eq!(english.say(&said), said, "{code:?} in English");
-            let ours = portuguese.say(&said);
-            assert_ne!(ours, said, "{code:?} is not translated");
+        let codes = Code::ALL.iter().copied();
+        let said: Vec<_> = codes
+            .clone()
+            .map(|c| c.with(&[&"zebra", &"4321"]))
+            .collect();
+        assert_eq!(in_language(false, said.clone()), said);
+        let all = codes.zip(&said).zip(in_language(true, said.clone()));
+        for ((code, said), ours) in all {
+            assert_ne!(&ours, said, "{code:?} is not translated");
             assert!(!ours.contains('{'), "{code:?}: {ours}");
             for (number, value) in [(0, "zebra"), (1, "4321")] {
                 let asked = code.english().contains(&format!("{{{number}}}"));
@@ -215,12 +217,14 @@ mod tests {
 
     #[test]
     fn what_is_not_relays_stays_as_it_is() {
-        let portuguese = in_language(true);
         let nats = "maximum consumers limit exceeded (code 400, error 10026)";
-        assert_eq!(portuguese.say(nats), nats);
+        let ours = in_language(
+            true,
+            vec![nats.into(), "Cannot connect: connection refused".into()],
+        );
         assert_eq!(
-            portuguese.say("Cannot connect: connection refused"),
-            "Não foi possível conectar: connection refused"
+            ours,
+            [nats, "Não foi possível conectar: connection refused"]
         );
     }
 }

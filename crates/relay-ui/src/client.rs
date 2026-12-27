@@ -8,9 +8,9 @@ use std::rc::Rc;
 /// An answer on its way. It may move between threads on the desktop, where tokio
 /// runs it; in a browser it cannot.
 #[cfg(not(target_arch = "wasm32"))]
-pub type Reply<T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send>>;
+pub type Reply<T, E = ApiError> = Pin<Box<dyn Future<Output = Result<T, E>> + Send>>;
 #[cfg(target_arch = "wasm32")]
-pub type Reply<T> = Pin<Box<dyn Future<Output = Result<T, ApiError>>>>;
+pub type Reply<T, E = ApiError> = Pin<Box<dyn Future<Output = Result<T, E>>>>;
 
 /// Takes events, and answers `false` once nobody wants more.
 pub type Sink = Box<dyn Fn(LiveEvent) -> bool + Send>;

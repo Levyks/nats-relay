@@ -148,11 +148,6 @@ pub(crate) fn zone_name(time: Time) -> String {
     zoned(time).strftime("%Z").to_string()
 }
 
-/// How far ahead of UTC the zone is at `time`, for the axes of charts.
-pub(crate) fn offset_minutes(time: Time) -> i32 {
-    zoned(time).offset().seconds() / 60
-}
-
 /// `2026-12-27 10:30`, or with seconds, as written in the zone of the user.
 pub(crate) fn parse_time(text: &str) -> Option<Time> {
     let mut parts = text

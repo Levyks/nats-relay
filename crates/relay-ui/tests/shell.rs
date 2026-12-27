@@ -3,13 +3,14 @@
 mod common;
 
 use common::{cluster, open, signed_in};
-use relay_api::ApiError;
 use relay_api::ClusterId;
 use relay_api::access::WhoAmI;
 use relay_api::clusters::ClusterList;
+use relay_api::jetstream::StreamList;
+use relay_api::{ApiError, Code};
 use relay_ui::testing::Fake;
 use relay_ui::{Page, Route};
-use sagui::headless::Role;
+use sagui::headless::{Role, TestApp};
 
 #[test]
 fn the_sidebar_is_that_of_the_cluster_on_show() {
@@ -50,4 +51,28 @@ fn without_a_session_nothing_of_the_console_shows() {
         fake.asked::<ClusterList>().is_empty(),
         "it asks for nothing else"
     );
+}
+
+#[test]
+fn an_error_on_screen_changes_with_the_language() {
+    let fake = signed_in().on::<StreamList>(|_| Err(ApiError::Timeout(Code::NatsTimeout.say())));
+    let relay = fake.relay();
+    let [english, brazilian] = relay_ui::languages();
+    relay.locale.set(english);
+    relay
+        .router
+        .replace(Route::Cluster(ClusterId(1), Page::Streams));
+    let mut ui = TestApp::with_localization_signal(
+        sagui::core::tree::scoped_view(move |_| relay_ui::root(relay)),
+        relay.locale,
+    );
+    for _ in 0..4 {
+        ui.run_tasks();
+    }
+    ui.expect_text("NATS did not answer in time.");
+    let asked = fake.asked::<StreamList>().len();
+    relay.locale.set(brazilian);
+    ui.pump_frame();
+    ui.expect_text("O NATS não respondeu a tempo.");
+    assert_eq!(fake.asked::<StreamList>().len(), asked);
 }

@@ -4,6 +4,7 @@ use super::cli::{self, Sent, Shell};
 use crate::Relay;
 use crate::parts::{CARD_END, confirm, date_time, failure, inset, kept, page, panel, title_row};
 use crate::payload::{Note, payload_view};
+use crate::words::Failed;
 use relay_api::messages::{Reply, needs_manage, *};
 use relay_api::{ApiError, ClusterId, Level};
 use sagui::prelude::*;
@@ -35,7 +36,7 @@ struct Header {
 enum Outcome {
     Published(Published),
     Answered(Reply),
-    Failed(ApiError),
+    Failed(Failed),
 }
 
 /// The draft that was loaded or saved last.
@@ -519,18 +520,23 @@ fn answered(reply: &Reply) -> impl View + use<> {
     .stretch()
 }
 
-fn in_words(error: &ApiError) -> impl View + use<> {
+fn in_words(error: &Failed) -> impl View + use<> {
     let t = translations();
-    let (title, line) = match error {
-        ApiError::NoResponders => (t.no_responders.get(), t.no_responders_line.get()),
-        ApiError::Timeout(_) => (t.timed_out.get(), error.to_string()),
-        ApiError::Offline(_) => (t.offline.get(), error.to_string()),
-        ApiError::Forbidden(_) | ApiError::SignedOut => (t.forbidden.get(), error.to_string()),
-        ApiError::NotFound(_) => (t.not_stored.get(), error.to_string()),
-        ApiError::Invalid(_) => (t.invalid.get(), error.to_string()),
-        ApiError::Nats(_) => (t.refused.get(), error.to_string()),
-        ApiError::Unavailable(_) => (t.unavailable.get(), error.to_string()),
-        ApiError::Conflict(_) | ApiError::Internal(_) => (t.failed.get(), error.to_string()),
+    let title = match error.0 {
+        ApiError::NoResponders => t.no_responders,
+        ApiError::Timeout(_) => t.timed_out,
+        ApiError::Offline(_) => t.offline,
+        ApiError::Forbidden(_) | ApiError::SignedOut => t.forbidden,
+        ApiError::NotFound(_) => t.not_stored,
+        ApiError::Invalid(_) => t.invalid,
+        ApiError::Nats(_) => t.refused,
+        ApiError::Unavailable(_) => t.unavailable,
+        ApiError::Conflict(_) | ApiError::Internal(_) => t.failed,
+    };
+    let error = error.clone();
+    let line = move || match error.0 {
+        ApiError::NoResponders => t.no_responders_line.get(),
+        _ => error.to_string(),
     };
     info_bar(line).title(title).danger()
 }

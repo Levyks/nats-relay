@@ -2,9 +2,10 @@
 
 use crate::StreamTab;
 use crate::parts::{page, steady, title_row};
+use crate::words::Failed;
 use crate::{Page, Relay, Route};
+use relay_api::ClusterId;
 use relay_api::monitor::{Reach, ReachOf, SubjectNode, SubjectTree};
-use relay_api::{ApiError, ClusterId};
 use sagui::prelude::*;
 use sagui_icons as icons;
 
@@ -227,7 +228,7 @@ fn tree_panel(
             move |path: &String| {
                 let under = Some(path.clone());
                 let found = relay.call(SubjectTree { cluster, under });
-                async move { Ok::<_, ApiError>(found.await?.into_iter().map(node).collect()) }
+                async move { Ok::<_, Failed>(found.await?.into_iter().map(node).collect()) }
             },
         )
         .selected(selected)

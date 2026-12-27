@@ -3,6 +3,7 @@
 
 use super::translations;
 pub(crate) use crate::parts::{bytes, cancel_word, confirm, date_time, failure, kept};
+use crate::words::Failed;
 use crate::{Relay, Reply};
 use relay_api::{ApiError, Time};
 use sagui::prelude::*;
@@ -59,10 +60,10 @@ pub(crate) fn no_limit() -> String {
 }
 
 /// `None` where there is no such thing, which the page tells apart from a failure.
-pub(crate) async fn maybe<T: 'static>(reply: Reply<T>) -> Result<Option<T>, ApiError> {
+pub(crate) async fn maybe<T: 'static>(reply: Reply<T, Failed>) -> Result<Option<T>, Failed> {
     match reply.await {
         Ok(value) => Ok(Some(value)),
-        Err(ApiError::NotFound(_)) => Ok(None),
+        Err(Failed(ApiError::NotFound(_))) => Ok(None),
         Err(error) => Err(error),
     }
 }
