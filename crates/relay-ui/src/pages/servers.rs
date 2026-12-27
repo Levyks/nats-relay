@@ -32,12 +32,6 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
                 move || text(t.title).title(),
                 move || button(t.refresh).on_click(move || data.refresh()),
             ),
-            show(
-                move || data.error().is_some(),
-                info_bar(move || data.error().unwrap_or_default())
-                    .title(t.failed)
-                    .warning(),
-            ),
             parts::partial(move || servers.with(Vec::len), move || missing.get()),
             show(move || data.is_loading(), skeleton_text(4),),
             show(
@@ -45,6 +39,12 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
                 card(inset(table))
                     .padding(Insets::uniform(0.0))
                     .corner_radius(CARD_END.2),
+            ),
+            show(
+                move || data.error().is_some(),
+                info_bar(move || data.error().unwrap_or_default())
+                    .title(t.failed)
+                    .warning(),
             ),
         ]
         .gap(16)

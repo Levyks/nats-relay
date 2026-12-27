@@ -5,6 +5,8 @@ use relay_api::{ApiError, Listen, Op};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::task::{Poll, Waker};
 
 type Answer = Box<dyn Fn(&str) -> Result<String, ApiError>>;
 
@@ -21,6 +23,14 @@ pub struct Fake {
     asked: Rc<RefCell<Vec<(&'static str, String)>>>,
     sinks: Rc<RefCell<Vec<(Listen, Sink)>>>,
     signs_in: bool,
+    held: Arc<Mutex<Held>>,
+}
+
+/// Answers that wait until the test lets them through.
+#[derive(Default)]
+struct Held {
+    on: bool,
+    waiting: Vec<Waker>,
 }
 
 impl Fake {
@@ -36,6 +46,24 @@ impl Fake {
         });
         self.answers.borrow_mut().insert(O::NAME, answer);
         self
+    }
+
+    /// From now on an answer to a new question is on its way until
+    /// [`release`](Self::release).
+    pub fn hold(&self) {
+        self.held.lock().unwrap().on = true;
+    }
+
+    /// Lets what [`hold`](Self::hold) kept back arrive.
+    pub fn release(&self) {
+        let waiting = {
+            let mut held = self.held.lock().unwrap();
+            held.on = false;
+            std::mem::take(&mut held.waiting)
+        };
+        for waker in waiting {
+            waker.wake();
+        }
     }
 
     /// Stands for the web console, where people sign in.
@@ -78,7 +106,19 @@ impl Transport for Fake {
                 "the test has no answer to {name}"
             ))),
         };
-        Box::pin(async move { answer })
+        let held = self.held.clone();
+        if !held.lock().unwrap().on {
+            return Box::pin(async move { answer });
+        }
+        Box::pin(std::future::poll_fn(move |context| {
+            let mut held = held.lock().unwrap();
+            if held.on {
+                held.waiting.push(context.waker().clone());
+                Poll::Pending
+            } else {
+                Poll::Ready(answer.clone())
+            }
+        }))
     }
 
     fn listen(&self, what: Listen, sink: Sink) -> Box<dyn std::any::Any> {

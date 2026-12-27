@@ -1,7 +1,7 @@
 //! Who gets a message on a subject, and the subjects that are known.
 
 use crate::StreamTab;
-use crate::parts::{page, title_row};
+use crate::parts::{page, steady, title_row};
 use crate::{Page, Relay, Route};
 use relay_api::ClusterId;
 use relay_api::monitor::{Reach, ReachOf, SubjectNode, SubjectTree};
@@ -84,13 +84,11 @@ fn answer(relay: Relay, cluster: ClusterId, asked: RwSignal<Option<String>>) -> 
                 asked.with(Option::is_some),
                 data.value().flatten(),
                 data.error(),
-                data.is_loading() || data.is_refreshing(),
                 relay.locale.with(|l| l.formats().language_tag.clone()),
             )
         },
-        move |(asked, reach, error, busy, _)| match (reach, error) {
+        move |(asked, reach, error, _)| match (reach, error) {
             _ if !*asked => col![].boxed(),
-            _ if *busy => skeleton_text(4).boxed(),
             (_, Some(error)) => info_bar(error.clone())
                 .title(translations().failed)
                 .warning()
@@ -100,7 +98,7 @@ fn answer(relay: Relay, cluster: ClusterId, asked: RwSignal<Option<String>>) -> 
         },
     );
     col![
-        shown,
+        steady(data, shown),
         show(
             move || asked.with(Option::is_some),
             text(t.caution).caption().muted().wrap(),

@@ -3,8 +3,8 @@
 
 use super::diff::{self, Line};
 use crate::parts::{
-    CARD_END, bytes, confirm, date_time, failure, inset, kept, page, panel, title_row, trail,
-    under_tabs,
+    CARD_END, bytes, confirm, date_time, failure, inset, kept, page, panel, steady, title_row,
+    trail, under_tabs,
 };
 use crate::payload::{payload_view, to_lab};
 use crate::{Page, Relay, Route};
@@ -278,6 +278,9 @@ struct Place {
     bucket: RwSignal<String>,
     /// The key that is open.
     chosen: RwSignal<Option<String>>,
+    /// The key that is on show, which lags behind the chosen one while its history
+    /// is on the way. What is done on the page is done to this one.
+    shown: RwSignal<Option<String>>,
     /// The keys that are loaded, in order.
     keys: RwSignal<Vec<KeyRow>>,
     deleted: RwSignal<bool>,
@@ -351,6 +354,7 @@ pub(crate) fn bucket(
         cluster,
         bucket: signal(name.clone()),
         chosen: signal(key),
+        shown: signal(None),
         keys: signal(Vec::new()),
         deleted: signal(false),
         version: signal(0),
@@ -408,10 +412,13 @@ pub(crate) fn bucket(
         ),
         key_list(place),
         dyn_view(
-            move || place.chosen.get(),
-            move |key| match key {
-                Some(key) => key_page(place, key.clone(), tab).boxed(),
-                None => empty_state(translations().choose).boxed(),
+            move || place.chosen.with(Option::is_some),
+            move |&open| {
+                if open {
+                    key_pane(place, tab).boxed()
+                } else {
+                    empty_state(translations().choose).boxed()
+                }
             },
         ),
     )
@@ -444,14 +451,15 @@ pub(crate) fn bucket(
                     name
                 ),
                 title_row(620.0, title, actions),
-                show(
-                    move || buckets.error().is_some(),
-                    info_bar(move || buckets.error().unwrap_or_default()).danger()
-                ),
             ]
             .gap(10)
             .stretch()
             .dock_top(),
+            show(
+                move || buckets.error().is_some(),
+                info_bar(move || buckets.error().unwrap_or_default()).danger()
+            )
+            .dock_bottom(),
             card(split).padding(Insets::uniform(1.0)),
         ]
         .spacing(16)
@@ -816,7 +824,8 @@ fn tree_of(keys: &[KeyRow]) -> Vec<Node> {
     roots
 }
 
-fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
+/// The page of the chosen key, once its history is there.
+fn key_pane(place: Place, tab: RwSignal<usize>) -> impl View {
     let Place {
         relay,
         cluster,
@@ -824,21 +833,45 @@ fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
         history,
         ..
     } = place;
+    place.shown.set(None);
     history.set(Vec::new());
-    let asked = key.clone();
     let revisions = load(move || {
         version.get();
-        relay.call(KeyHistory {
-            cluster,
-            bucket: place.name(),
-            key: asked.clone(),
-        })
-    });
-    Effect::new(move || {
-        if let Some(all) = revisions.value() {
-            history.set_if_changed(all);
+        let answer = place.chosen.get().map(|key| {
+            let question = KeyHistory {
+                cluster,
+                bucket: place.name(),
+                key: key.clone(),
+            };
+            (key, relay.call(question))
+        });
+        async move {
+            match answer {
+                Some((key, answer)) => answer.await.map(|all| Some((key, all))),
+                None => Ok(None),
+            }
         }
     });
+    Effect::new(move || {
+        if let Some(Some((key, all))) = revisions.value() {
+            batch(|| {
+                history.set_if_changed(all);
+                place.shown.set_if_changed(Some(key));
+            });
+        }
+    });
+    let page = dyn_view(
+        move || place.shown.get(),
+        move |key| match key {
+            Some(key) => key_page(place, key.clone(), tab).boxed(),
+            None => spacer().boxed(),
+        },
+    );
+    kept(revisions, steady(revisions, page))
+}
+
+fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
+    let Place { history, .. } = place;
     let shown = key.clone();
     let ask = move |ask: Ask| move || place.asking.set(Some(ask));
     let present =
@@ -911,7 +944,7 @@ fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
                 move || present.get() && cut.get(),
                 info_bar(translations().edit_cut).warning()
             ),
-            kept(revisions, tabs),
+            tabs,
         ]
         .gap(12)
         .stretch()
@@ -946,7 +979,7 @@ fn value_tab(place: Place) -> impl View {
             let meta = text(revision_line(&latest)).caption().muted();
             let body = match latest.value {
                 Some(value) => {
-                    let key = place.chosen.get_untracked().unwrap_or_default();
+                    let key = place.shown.get_untracked().unwrap_or_default();
                     let subject = format!("$KV.{}.{key}", place.name());
                     let lab = to_lab(place.relay, place.cluster, &subject, &[], &value);
                     col![row![lab], payload_view(value)]
@@ -1268,7 +1301,7 @@ fn editor(place: Place, read: Option<Revision>) -> impl View {
     let Place { relay, cluster, .. } = place;
     let new = read.is_none();
     let name = signal(match &read {
-        Some(_) => place.chosen.get_untracked().unwrap_or_default(),
+        Some(_) => place.shown.get_untracked().unwrap_or_default(),
         None => String::new(),
     });
     let value = read.as_ref().and_then(|r| r.value.clone());
@@ -1508,7 +1541,7 @@ fn confirm_body(place: Place, purge: bool) -> impl View {
     let t = translations();
     let line = if purge { t.purge_line } else { t.delete_line };
     col![
-        text(place.chosen.get_untracked().unwrap_or_default())
+        text(place.shown.get_untracked().unwrap_or_default())
             .monospace()
             .bold()
             .wrap(),
@@ -1521,7 +1554,7 @@ fn confirm_body(place: Place, purge: bool) -> impl View {
 /// The deletion or purge of the open key, at the revision that is on screen now.
 fn remove(place: Place, purge: bool) -> Action<(), String> {
     let Place { relay, cluster, .. } = place;
-    let key = place.chosen.get_untracked().unwrap_or_default();
+    let key = place.shown.get_untracked().unwrap_or_default();
     let revision = place.latest().map(|r| r.revision);
     task(move |()| {
         let bucket = place.name();

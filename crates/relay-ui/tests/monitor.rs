@@ -266,6 +266,23 @@ fn without_server_figures_nothing_is_zero() {
 }
 
 #[test]
+fn another_question_leaves_the_table_where_it_is_until_answered() {
+    let (fake, _, mut ui) = at(Page::Connections, 1280);
+    let before = ui.by_role(Role::Grid).bounds();
+    fake.hold();
+    ui.button("Next").click();
+    ui.run_tasks();
+    assert_eq!(fake.asked::<ConnectionList>().last().unwrap().offset, 100);
+    // On its way, also for longer than it takes to dim.
+    ui.advance_time(std::time::Duration::from_millis(600));
+    assert_eq!(ui.by_role(Role::Grid).bounds(), before);
+    ui.by_text("billing").expect_count(1);
+    fake.release();
+    ui.run_tasks();
+    assert_eq!(ui.by_role(Role::Grid).bounds(), before);
+}
+
+#[test]
 fn connections_page_by_page() {
     let (fake, relay, mut ui) = at(Page::Connections, 1280);
     ui.expect_text("1 to 2 of 230");

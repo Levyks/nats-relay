@@ -163,18 +163,18 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
             title_row(560.0, move || text(t.title).title(), severities),
             text(t.watched).muted().wrap(),
             parts::scope_note(relay, cluster),
-            show(
-                move || first.error().is_some(),
-                info_bar(move || first.error().unwrap_or_default())
-                    .title(t.failed)
-                    .warning(),
-            ),
             interrupted(broken),
             show(
                 move || lost.get() > 0,
                 info_bar(move || t.lost(parts::count(relay, lost.get())).get()).warning(),
             ),
             card(inset(list)).padding(Insets::uniform(0.0)),
+            show(
+                move || first.error().is_some(),
+                info_bar(move || first.error().unwrap_or_default())
+                    .title(t.failed)
+                    .warning(),
+            ),
             card(detail),
         ]
         .gap(16)

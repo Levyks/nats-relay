@@ -1,7 +1,7 @@
 //! The RPC inspector: recorded calls beside the frames of one, and the frame that
 //! is chosen.
 
-use crate::parts::{clock_ms, interrupted, title_row, under_tabs, zone_name};
+use crate::parts::{clock_ms, interrupted, steady, title_row, under_tabs, zone_name};
 use crate::payload::{decoded, hex, how};
 use crate::{Page, Relay};
 use relay_api::decode::*;
@@ -139,6 +139,7 @@ pub fn screen(relay: Relay, cluster: ClusterId, call: Option<String>) -> impl Vi
         header(screen).dock_top(),
         notices(screen).dock_top(),
         listener.dock_bottom(),
+        failed(screen).dock_bottom(),
         card(split).padding(Insets::uniform(1.0)),
     ]
     .spacing(12)
@@ -201,22 +202,26 @@ fn header(screen: Screen) -> impl View {
     title_row(700.0, title, actions)
 }
 
+/// Why there is nothing new, below the list so that nothing moves.
+fn failed(screen: Screen) -> impl View {
+    dyn_view(
+        move || screen.failed.get(),
+        |failed| match failed {
+            Some(error) => info_bar(error.clone())
+                .title(translations().page.ended)
+                .danger()
+                .boxed(),
+            None => col![].boxed(),
+        },
+    )
+}
+
 fn notices(screen: Screen) -> impl View {
     let t = translations().page;
     let dropped = memo(move || screen.dropped.get());
     col![
         text(t.notice).caption().muted().wrap(),
         interrupted(screen.interrupted),
-        dyn_view(
-            move || screen.failed.get(),
-            |failed| match failed {
-                Some(error) => info_bar(error.clone())
-                    .title(translations().page.ended)
-                    .danger()
-                    .boxed(),
-                None => col![].boxed(),
-            },
-        ),
         dyn_view(
             move || dropped.get(),
             |&count| match count {
@@ -375,29 +380,26 @@ fn detail_of(screen: Screen) -> impl View {
                 cluster,
                 id: id.clone(),
             };
-            (id, screen.relay.call(question))
+            (call.get_untracked(), screen.relay.call(question))
         });
         async move {
             match answer {
-                Some((id, answer)) => answer.await.map(|frames| Some((id, frames))),
+                Some((call, answer)) => answer.await.map(|frames| call.map(|call| (call, frames))),
                 None => Ok(None),
             }
         }
     });
-    frames.view(move |found: Option<(String, Vec<Frame>)>| {
-        let shown = call.get_untracked();
-        match (shown, found) {
-            (Some(call), Some((id, frames))) if call.id == id => {
-                call_view(screen, call, frames).boxed()
-            }
-            (Some(_), _) => col![].boxed(),
-            (None, _) => {
+    steady(
+        frames,
+        frames.view(move |found: Option<(Call, Vec<Frame>)>| match found {
+            Some((call, frames)) => call_view(screen, call, frames).boxed(),
+            None => {
                 let t = translations().page;
                 let gone = screen.selected.get_untracked().is_some();
                 empty_state(if gone { t.gone } else { t.choose }).boxed()
             }
-        }
-    })
+        }),
+    )
 }
 
 fn call_view(screen: Screen, call: Call, frames: Vec<Frame>) -> impl View {

@@ -317,12 +317,17 @@ pub(crate) fn audit(relay: Relay) -> impl View {
             col![
                 text(t.audit.title).title(),
                 text(t.audit.subtitle).muted().wrap(),
-                show(move || fetch.error().is_some(), failed),
             ]
             .gap(8)
             .stretch()
             .dock_top(),
-            row![show(move || more.get(), older)].dock_bottom(),
+            col![
+                show(move || fetch.error().is_some(), failed),
+                row![show(move || more.get(), older)],
+            ]
+            .gap(8)
+            .stretch()
+            .dock_bottom(),
             log,
         ]
         .spacing(12),

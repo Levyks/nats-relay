@@ -1,7 +1,7 @@
 //! The messages a stream keeps: the list left, the message right.
 
 use crate::pages::streams::{ago, bytes, confirm, count, date_time, gone, kept, maybe, now};
-use crate::parts::{parse_time, trail, zone_name};
+use crate::parts::{parse_time, steady, trail, zone_name};
 use crate::payload::{payload_view, to_lab};
 use crate::{Page, Relay, Route, StreamTab};
 use relay_api::jetstream::*;
@@ -52,6 +52,8 @@ struct Browser {
     /// The number of the question, and where it starts. `None` when nothing is asked.
     asked: RwSignal<Option<(u32, From)>>,
     number: RwSignal<u32>,
+    /// The answer on its way takes the place of the rows, and does not add to them.
+    fresh: RwSignal<bool>,
     /// The last sequence of the stream when the list began, to count what came since.
     anchor: RwSignal<Option<u64>>,
 }
@@ -67,6 +69,7 @@ impl Browser {
             found: signal(Found::default()),
             asked: signal(Some((0, From::Newest))),
             number: signal(0),
+            fresh: signal(false),
             anchor: signal(None),
         }
     }
@@ -78,7 +81,9 @@ impl Browser {
 
     fn restart(self, query: Query) {
         batch(|| {
-            self.found.set(Found::default());
+            // The rows stay; where they would go on is of the old question.
+            self.found.update(|f| f.next = None);
+            self.fresh.set(true);
             self.anchor.set(None);
             let from = query.from;
             self.query.set(query);
@@ -132,7 +137,12 @@ pub(crate) fn screen(
         if browser.asked.get_untracked().map(|(n, _)| n) != Some(number) {
             return;
         }
+        let fresh = browser.fresh.get_untracked();
+        browser.fresh.set(false);
         browser.found.update(|found| {
+            if fresh {
+                *found = Found::default();
+            }
             // A key twice would end the program, whatever a server answers.
             for row in page.rows {
                 if !found.rows.iter().rev().any(|r| r.seq == row.seq) {
@@ -178,12 +188,17 @@ pub(crate) fn screen(
     });
     let deleting = signal(false);
     let erase = signal(false);
+    // The message that a delete was asked for: that on screen, not one on its way.
+    let doomed = signal(0_u64);
 
     let detail = dyn_view(
-        move || chosen.get(),
-        move |seq| match *seq {
-            Some(seq) => message(relay, cluster, name, seq, deleting).boxed(),
-            None => empty_state(t.choose).boxed(),
+        move || chosen.with(Option::is_some),
+        move |&open| {
+            if open {
+                message(relay, cluster, name, chosen, doomed, deleting).boxed()
+            } else {
+                empty_state(t.choose).boxed()
+            }
         },
     );
     let browse = master_detail(
@@ -234,7 +249,7 @@ pub(crate) fn screen(
         translations().delete.go,
         move || {
             erase.set(false);
-            let seq = chosen.get_untracked().unwrap_or(0);
+            let seq = doomed.get_untracked();
             col![
                 text(translations().delete.text(count(relay, seq)).get()).wrap(),
                 checkbox(translations().delete.erase, erase),
@@ -245,7 +260,7 @@ pub(crate) fn screen(
         || true,
         move || {
             task(move |()| {
-                let seq = chosen.get_untracked().unwrap_or(0);
+                let seq = doomed.get_untracked();
                 let answer = relay.call(MessageDelete {
                     cluster,
                     stream: name.get_untracked(),
@@ -442,7 +457,10 @@ fn list_pane(
             wrap_panel((
                 show(
                     busy,
-                    button(t.cancel).on_click(move || browser.asked.set(None)),
+                    button(t.cancel).on_click(move || {
+                        browser.asked.set(None);
+                        browser.fresh.set(false);
+                    }),
                 ),
                 show(
                     move || !busy.get() && more.get(),
@@ -497,26 +515,36 @@ fn message(
     relay: Relay,
     cluster: ClusterId,
     name: RwSignal<String>,
-    seq: u64,
+    chosen: RwSignal<Option<u64>>,
+    doomed: RwSignal<u64>,
     deleting: RwSignal<bool>,
 ) -> impl View {
     let t = translations().message;
     let data = load(move || {
-        maybe(relay.call(MessageGet {
-            cluster,
-            stream: name.get_untracked(),
-            seq,
-        }))
+        let answer = chosen.get().map(|seq| {
+            maybe(relay.call(MessageGet {
+                cluster,
+                stream: name.get_untracked(),
+                seq,
+            }))
+        });
+        async move {
+            match answer {
+                Some(answer) => answer.await.map(Some),
+                None => Ok(None),
+            }
+        }
     });
     let toasts = relay.toasts;
-    let download = task(move |()| {
-        relay.call(MessageBody {
+    let download = task(move |seq: u64| {
+        let answer = relay.call(MessageBody {
             cluster,
             stream: name.get_untracked(),
             seq,
-        })
+        });
+        async move { answer.await.map(|body| (seq, body)) }
     })
-    .on_success(move |body| {
+    .on_success(move |(seq, body): (u64, relay_api::Blob)| {
         let file = format!("{}-{seq}.bin", name.get_untracked());
         let done = move |result: Result<(), sagui::system::SystemError>| {
             if result.is_ok() {
@@ -532,12 +560,24 @@ fn message(
     .on_error(move |error| {
         toasts.danger(error);
     });
-    data.view(move |found: Option<StoredMessage>| {
-        let Some(message) = found else {
-            return empty_state(t.gone).boxed();
-        };
-        shown(relay, cluster, name, message, download, deleting).boxed()
-    })
+    let content = dyn_view(
+        move || data.value().flatten(),
+        move |found: &Option<Option<StoredMessage>>| match found {
+            Some(Some(message)) => shown(
+                relay,
+                cluster,
+                name,
+                message.clone(),
+                download,
+                doomed,
+                deleting,
+            )
+            .boxed(),
+            Some(None) => empty_state(t.gone).boxed(),
+            None => spacer().boxed(),
+        },
+    );
+    kept(data, steady(data, content))
 }
 
 fn shown(
@@ -545,7 +585,8 @@ fn shown(
     cluster: ClusterId,
     name: RwSignal<String>,
     message: StoredMessage,
-    download: Action<(), relay_api::Blob>,
+    download: Action<u64, (u64, relay_api::Blob)>,
+    doomed: RwSignal<u64>,
     deleting: RwSignal<bool>,
 ) -> impl View {
     let t = translations().message;
@@ -570,6 +611,7 @@ fn shown(
         vstack(lines).gap(10).stretch().boxed()
     };
     let size = message.payload.size;
+    let seq = message.seq;
     let metadata = details()
         .item(detail(t.sequence, message.seq.to_string()))
         .item(detail(t.time, date_time(message.at)))
@@ -609,12 +651,13 @@ fn shown(
         button(t.download)
             .icon(icons::DOWNLOAD)
             .busy(move || download.busy())
-            .on_click(move || download.run(())),
+            .on_click(move || download.run(seq)),
         show(
             move || relay.may(cluster, Level::Manage),
-            button(t.delete)
-                .danger()
-                .on_click(move || deleting.set(true)),
+            button(t.delete).danger().on_click(move || {
+                doomed.set(seq);
+                deleting.set(true);
+            }),
         ),
     ))
     .gap(8);

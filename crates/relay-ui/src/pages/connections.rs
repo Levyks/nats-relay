@@ -191,12 +191,6 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId, server: Option<String>) -> 
             ),
             parts::scope_note(relay, cluster),
             filters,
-            show(
-                move || data.error().is_some(),
-                info_bar(move || data.error().unwrap_or_default())
-                    .title(t.failed)
-                    .warning(),
-            ),
             parts::partial(move || names.with(|n| n.len() - 1), move || missing.get(),),
             show(
                 move || unseen.get() > 0,
@@ -214,6 +208,12 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId, server: Option<String>) -> 
                 .padding(Insets::uniform(0.0)),
             ),
             show(move || answered.get(), pager),
+            show(
+                move || data.error().is_some(),
+                info_bar(move || data.error().unwrap_or_default())
+                    .title(t.failed)
+                    .warning(),
+            ),
         ]
         .gap(16)
         .stretch(),
@@ -361,17 +361,17 @@ pub(crate) fn detail(relay: Relay, cluster: ClusterId, server: String, cid: u64)
                 cid.to_string(),
             ),
             text(title).title().wrap(),
-            show(
-                move || data.error().is_some(),
-                info_bar(move || data.error().unwrap_or_default())
-                    .title(t.failed)
-                    .warning(),
-            ),
             show(move || data.is_loading(), skeleton_text(5)),
             facts,
             show(
                 move || found.with(Option::is_some),
                 subscription_card(relay, cluster, found, subscriptions),
+            ),
+            show(
+                move || data.error().is_some(),
+                info_bar(move || data.error().unwrap_or_default())
+                    .title(t.failed)
+                    .warning(),
             ),
         ]
         .gap(16)

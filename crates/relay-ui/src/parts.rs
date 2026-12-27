@@ -203,7 +203,7 @@ pub(crate) fn steady<T: 'static>(data: Load<T>, content: impl View + 'static) ->
 }
 
 /// `content` once there is a value. Before that it says that it is loading, or why
-/// there is nothing; a later failure is told above what is on screen.
+/// there is nothing; a later failure is told below what is on screen, which stays.
 pub(crate) fn kept<T: Clone + PartialEq + 'static>(
     data: Load<T>,
     content: impl View + 'static,
@@ -235,14 +235,14 @@ pub(crate) fn kept<T: Clone + PartialEq + 'static>(
                     .warning()
                     .action(button(t.retry).on_click(move || data.retry())),
             )
-            .padding(Insets::new(0.0, 0.0, 0.0, 12.0))
+            .padding(Insets::new(0.0, 12.0, 0.0, 0.0))
             .boxed(),
         },
     );
     either(
         ready,
         dock![
-            show(move || data.error().is_some(), stale).dock_top(),
+            show(move || data.error().is_some(), stale).dock_bottom(),
             content
         ],
         waiting,
