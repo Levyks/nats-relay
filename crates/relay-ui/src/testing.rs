@@ -14,6 +14,7 @@ pub struct Fake {
     answers: Rc<RefCell<HashMap<&'static str, Answer>>>,
     asked: Rc<RefCell<Vec<(&'static str, String)>>>,
     sinks: Rc<RefCell<Vec<(Listen, Sink)>>>,
+    signs_in: bool,
 }
 
 impl Fake {
@@ -28,6 +29,12 @@ impl Fake {
             answer(op).map(|out| serde_json::to_string(&out).expect("the answer is JSON"))
         });
         self.answers.borrow_mut().insert(O::NAME, answer);
+        self
+    }
+
+    /// Stands for the web console, where people sign in.
+    pub fn signing_in(mut self) -> Self {
+        self.signs_in = true;
         self
     }
 
@@ -53,6 +60,10 @@ impl Fake {
 }
 
 impl Transport for Fake {
+    fn signs_in(&self) -> bool {
+        self.signs_in
+    }
+
     fn call(&self, name: &'static str, body: String) -> Reply<String> {
         self.asked.borrow_mut().push((name, body.clone()));
         let answer = match self.answers.borrow().get(name) {

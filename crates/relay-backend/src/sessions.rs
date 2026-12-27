@@ -144,15 +144,15 @@ impl Backend {
     }
 
     /// Makes the first user when there is none: `admin`, with `password` or else a
-    /// random one that is written to the log this once. Once there are users it does
-    /// nothing, whatever `password` says.
-    pub async fn ensure_admin(&self, password: Option<String>) -> Result<()> {
+    /// random one, which is returned to be shown this once. Once there are users it
+    /// does nothing, whatever `password` says.
+    pub async fn ensure_admin(&self, password: Option<String>) -> Result<Option<String>> {
         let some = self
             .store
             .run(|db| users().filter(|u| u.id > 0).exists(db))
             .await?;
         if some {
-            return Ok(());
+            return Ok(None);
         }
         let password = password.filter(|p| !p.is_empty());
         let (password, made) = match password {
@@ -180,12 +180,7 @@ impl Backend {
                 })
             })
             .await?;
-        if added && made {
-            tracing::warn!(
-                "made the user \"{ADMIN}\" with the password {password} (shown only now; change it after signing in)"
-            );
-        }
-        Ok(())
+        Ok((added && made).then_some(password))
     }
 }
 
@@ -305,7 +300,9 @@ mod tests {
         })
         .await
         .unwrap();
-        backend.ensure_admin(None).await.unwrap();
+        let made = backend.ensure_admin(None).await.unwrap().unwrap();
+        assert!(backend.sign_in("admin", &made).await.is_ok());
+        assert_eq!(backend.ensure_admin(None).await.unwrap(), None);
         assert!(backend.sign_in("admin", "").await.is_err());
         let admins = backend
             .store

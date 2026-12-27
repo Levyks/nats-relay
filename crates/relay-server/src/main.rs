@@ -96,10 +96,16 @@ async fn run(settings: Settings) -> Result<(), String> {
     })
     .await
     .map_err(|error| error.to_string())?;
-    backend
+    let made = backend
         .ensure_admin(variable("RELAY_ADMIN_PASSWORD"))
         .await
         .map_err(|error| format!("the first user: {error}"))?;
+    if let Some(password) = made {
+        // Beside the log, so that no filter of it can swallow the only copy.
+        eprintln!(
+            "Made the user \"admin\" with the password {password} (shown only now; change it after signing in)."
+        );
+    }
     if settings.options.insecure_cookies {
         tracing::warn!("cookies also go over plain HTTP");
     }

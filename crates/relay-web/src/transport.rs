@@ -11,7 +11,9 @@ use web_sys::{Request, RequestCredentials, RequestInit, Response};
 
 /// What is told that the session is over.
 #[derive(Clone, Default)]
-pub(crate) struct SignedOut(Rc<RefCell<Option<Rc<dyn Fn()>>>>);
+pub(crate) struct SignedOut(Rc<RefCell<Option<Told>>>);
+
+type Told = Rc<dyn Fn()>;
 
 impl SignedOut {
     pub fn set(&self, told: impl Fn() + 'static) {

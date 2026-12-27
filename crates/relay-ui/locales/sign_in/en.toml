@@ -1,0 +1,6 @@
+title = "Sign in to Relay"
+name = "Name"
+password = "Password"
+enter = "Sign in"
+missing_name = "Enter your name"
+missing_password = "Enter your password"

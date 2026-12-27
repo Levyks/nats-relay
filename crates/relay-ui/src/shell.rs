@@ -54,6 +54,11 @@ pub fn root(relay: Relay) -> impl View {
     });
     Effect::new(move || {
         if let Some(who) = me.value() {
+            // Nothing of the one who was here is left for the next.
+            if who.is_none() {
+                relay.clusters.set(Vec::new());
+                relay.clusters_known.set(false);
+            }
             relay.me.set_if_changed(who);
         }
     });

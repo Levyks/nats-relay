@@ -1,0 +1,9 @@
+/target
+/.tools
+/dist
+/relay-data
+*.db
+*.db-wal
+*.db-shm
+*.key
+.git
