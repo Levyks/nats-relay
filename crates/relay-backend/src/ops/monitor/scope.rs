@@ -4,6 +4,7 @@
 use super::{parse, sources};
 use crate::hub::Nats;
 use crate::{Backend, Result};
+use relay_api::Code;
 use relay_api::{ApiError, Caller, ClusterId, Level};
 use sources::{Ask, Endpoint};
 use std::time::Duration;
@@ -39,11 +40,7 @@ pub(crate) fn narrow(level: Level, own: Option<String>) -> Result<Scope> {
     match own {
         _ if level >= Level::Manage => Ok(Scope::All),
         Some(own) => Ok(Scope::Only(own)),
-        None => Err(ApiError::Unavailable(
-            "Relay cannot tell which NATS account is its own, so only somebody who \
-             manages this cluster can see its connections."
-                .into(),
-        )),
+        None => Err(ApiError::Unavailable(Code::UnknownAccount.say())),
     }
 }
 

@@ -333,6 +333,8 @@ async fn bytes(backend: &Backend, type_name: &str, json: &str) -> Vec<u8> {
 async fn started(listener: &mut Listener) {
     let first = tokio::time::timeout(Duration::from_secs(10), listener.next()).await;
     assert_eq!(first.unwrap(), Some(LiveEvent::Started));
+    // Said once the subscriptions are written, not once the server has them.
+    tokio::time::sleep(Duration::from_millis(300)).await;
 }
 
 /// Takes events until the recorded calls are as wanted.

@@ -11,6 +11,7 @@ use crate::hub::Nats;
 use crate::{Backend, Inner, Result, now};
 use async_nats::Client;
 use futures_util::{StreamExt, stream};
+use relay_api::Code;
 use relay_api::clusters::Link;
 use relay_api::monitor::{Event, Problem, Sample, Server, Severity, Subject, Trouble};
 use relay_api::{ApiError, ClusterId};
@@ -425,7 +426,7 @@ async fn round(watch: &Arc<Watch>, nats: &Arc<Nats>) {
     };
     let (mut missing, mut gone) = absent(state, &found_servers, &peers, &errors);
     if lost {
-        let error = "Relay lost its connection.".to_owned();
+        let error = Code::RelayLost.say();
         gone = vec![(String::new(), String::new(), error)];
     }
     if missing.is_empty()

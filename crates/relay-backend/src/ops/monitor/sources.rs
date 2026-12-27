@@ -14,8 +14,7 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
 /// What to say where neither source is set up.
-pub(crate) const CONFIGURE: &str = "Server figures need the system account or the \
-     monitoring address. Set one in the cluster's settings.";
+pub(crate) const CONFIGURE: Code = Code::ConfigureMonitoring;
 
 /// How long no further server may answer before the gathering ends.
 const SILENCE: Duration = Duration::from_millis(300);
@@ -187,7 +186,7 @@ pub(crate) async fn ask(
             return Ok(answers);
         }
         why = match answers.missing.first() {
-            Some((_, error)) => format!("The system account got: {error}"),
+            Some((_, error)) => Code::SystemAccountGot.with(&[&error]),
             None => "No server answered the system account. Check that the account set \
                      for it is the system account."
                 .into(),
@@ -201,14 +200,14 @@ pub(crate) async fn ask(
         if answers.values.is_empty()
             && let Some((address, error)) = answers.missing.first()
         {
-            return Err(ApiError::Unavailable(format!(
-                "The monitoring address {address} did not answer: {error}"
-            )));
+            return Err(ApiError::Unavailable(
+                Code::MonitoringSilent.with(&[&address, &error]),
+            ));
         }
         return Ok(answers);
     }
     Err(ApiError::Unavailable(if why.is_empty() {
-        CONFIGURE.into()
+        CONFIGURE.say()
     } else {
         why
     }))

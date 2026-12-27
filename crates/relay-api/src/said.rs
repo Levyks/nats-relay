@@ -99,6 +99,11 @@ sentences! {
     BucketName => "A bucket name has letters, digits, - and _ only.",
     KeyName => "A key has letters, digits, - / _ = and dots between parts.",
     StreamSubjects => "A stream needs at least one subject.",
+    ConfigureMonitoring => "Server figures need the system account or the monitoring address. Set one in the cluster's settings.",
+    MonitoringSilent => "The monitoring address {0} did not answer: {1}",
+    SystemAccountGot => "The system account got: {0}",
+    UnknownAccount => "Relay cannot tell which NATS account is its own, so only somebody who manages this cluster can see its connections.",
+    RelayLost => "Relay lost its connection.",
 }
 
 impl Code {

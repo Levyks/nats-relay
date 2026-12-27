@@ -85,6 +85,11 @@ fn sentence(code: Code) -> sagui_i18n::Text {
         Code::BucketName => t.bucket_name,
         Code::KeyName => t.key_name,
         Code::StreamSubjects => t.stream_subjects,
+        Code::ConfigureMonitoring => t.configure_monitoring,
+        Code::MonitoringSilent => t.monitoring_silent,
+        Code::SystemAccountGot => t.system_account_got,
+        Code::UnknownAccount => t.unknown_account,
+        Code::RelayLost => t.relay_lost,
     }
 }
 
