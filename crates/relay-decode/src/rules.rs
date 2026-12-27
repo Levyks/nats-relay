@@ -1,7 +1,7 @@
 //! Which type a subject carries, by rules a user writes: templates such as
 //! `rpc.{service}.{caller}.{method}` for calls, and mappings with NATS wildcards.
 
-use crate::Schemas;
+use crate::{Schemas, subject};
 use relay_api::decode::{CallRules, Format, Method, Profile};
 use relay_api::messages::Step;
 
@@ -14,20 +14,14 @@ pub type Tokens = Vec<(String, String)>;
 /// Fits a subject to a pattern with `*`, a last `>` and `{name}` tokens.
 pub fn matches(pattern: &str, subject: &str) -> Option<Tokens> {
     let mut tokens = Vec::new();
-    let mut parts = subject.split('.');
-    let mut wanted = pattern.split('.').peekable();
-    while let Some(want) = wanted.next() {
-        let part = parts.next().filter(|p| !p.is_empty())?;
-        if want == ">" && wanted.peek().is_none() {
-            return Some(tokens);
-        }
-        if let Some(name) = name_of(want) {
+    subject::fit(pattern, subject, |wanted, part| {
+        if let Some(name) = name_of(wanted) {
             tokens.push((name.to_owned(), part.to_owned()));
-        } else if want != "*" && want != part {
-            return None;
+            return true;
         }
-    }
-    parts.next().is_none().then_some(tokens)
+        wanted == "*" || wanted == part
+    })
+    .then_some(tokens)
 }
 
 fn name_of(token: &str) -> Option<&str> {
@@ -111,24 +105,12 @@ pub fn wildcard(template: &str) -> String {
 
 /// Whether every subject that fits `narrow` fits `wide` too.
 pub fn covers(wide: &str, narrow: &str) -> bool {
-    let mut narrow = narrow.split('.');
-    let mut wide = wide.split('.').peekable();
-    while let Some(w) = wide.next() {
-        let Some(n) = narrow.next() else {
-            return false;
-        };
-        if w == ">" && wide.peek().is_none() {
-            return true;
-        }
-        if n == ">" || (w != "*" && w != n) {
-            return false;
-        }
-    }
-    narrow.next().is_none()
+    subject::fit(wide, narrow, |w, n| n != ">" && (w == "*" || w == n))
 }
 
 /// What to subscribe to so as to see the calls of the enabled profiles. Reply
-/// inboxes are part of it only where a `down` pattern is under `_INBOX`.
+/// inboxes are part of it where a `down` pattern is under `_INBOX`, or where there is
+/// no `down` and the profile asks for them.
 pub fn subscriptions(profiles: &[Profile]) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
     for calls in profiles
@@ -136,7 +118,11 @@ pub fn subscriptions(profiles: &[Profile]) -> Vec<String> {
         .filter(|p| p.enabled)
         .filter_map(|p| p.calls.as_ref())
     {
-        for template in [&calls.call, &calls.up, &calls.down] {
+        let inboxes = match calls.down.is_empty() && calls.inboxes {
+            true => "_INBOX.>",
+            false => "",
+        };
+        for template in [&calls.call, &calls.up, &calls.down, &inboxes.to_owned()] {
             if template.is_empty() {
                 continue;
             }
@@ -407,6 +393,18 @@ pub(crate) mod tests {
         assert_eq!(
             subscriptions(std::slice::from_ref(&profile)),
             ["rpc.*.*.*", "stream.*.*.up"]
+        );
+        // Without a pattern for the way back, the inboxes are watched if asked.
+        let calls = profile.calls.as_mut().unwrap();
+        calls.down = String::new();
+        assert_eq!(
+            subscriptions(std::slice::from_ref(&profile)),
+            ["rpc.*.*.*", "stream.*.*.up"]
+        );
+        profile.calls.as_mut().unwrap().inboxes = true;
+        assert_eq!(
+            subscriptions(std::slice::from_ref(&profile)),
+            ["rpc.*.*.*", "stream.*.*.up", "_INBOX.>"]
         );
         profile.enabled = false;
         assert!(subscriptions(&[profile]).is_empty());

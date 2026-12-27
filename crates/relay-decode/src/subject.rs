@@ -22,24 +22,33 @@ pub fn is_literal(subject: &str) -> bool {
 
 /// Whether a message on the concrete `subject` reaches `pattern`.
 pub fn matches(pattern: &str, subject: &str) -> bool {
-    let mut subject = subject.split('.');
-    for token in pattern.split('.') {
-        match token {
-            // `>` stands for one token or more.
-            ">" => return subject.next().is_some(),
-            "*" => {
-                if subject.next().is_none() {
-                    return false;
-                }
-            }
-            literal => {
-                if subject.next() != Some(literal) {
-                    return false;
-                }
-            }
+    fit(pattern, subject, |wanted, part| {
+        wanted == "*" || wanted == part
+    })
+}
+
+/// Walks `subject` along `pattern`: a last `>` stands for one token or more, and
+/// `token` says whether any other part of the pattern takes a part of the subject.
+/// No part of a subject is empty.
+pub(crate) fn fit<'p, 's>(
+    pattern: &'p str,
+    subject: &'s str,
+    mut token: impl FnMut(&'p str, &'s str) -> bool,
+) -> bool {
+    let mut parts = subject.split('.');
+    let mut pattern = pattern.split('.').peekable();
+    while let Some(wanted) = pattern.next() {
+        let Some(part) = parts.next().filter(|p| !p.is_empty()) else {
+            return false;
+        };
+        if wanted == ">" && pattern.peek().is_none() {
+            return parts.all(|p| !p.is_empty());
+        }
+        if !token(wanted, part) {
+            return false;
         }
     }
-    subject.next().is_none()
+    parts.next().is_none()
 }
 
 /// Whether some subject matches both patterns.

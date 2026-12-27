@@ -88,6 +88,10 @@ pub struct CallRules {
     pub up: String,
     pub down: String,
     pub batch: Prefix,
+    /// With `down` empty, watch every reply inbox (`_INBOX.>`), so that replies are
+    /// seen.
+    #[serde(default)]
+    pub inboxes: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
