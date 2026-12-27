@@ -137,6 +137,7 @@ fn web() -> Result<()> {
     let page = fs::read_to_string(source.join("index.html"))?
         .replace("{css}", &css_name)
         .replace("{js}", &js_name)
+        .replace("{wasm}", &wasm_name)
         .replace("{boot}", &boot_name);
     put(&out, "index.html", page.as_bytes())?;
     println!("written to {}", out.display());

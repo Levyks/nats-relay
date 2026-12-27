@@ -2,7 +2,7 @@
 
 use crate::{Client, Relay, Reply, Sink, Transport};
 use relay_api::{ApiError, Listen, Op};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -24,6 +24,7 @@ pub struct Fake {
     sinks: Rc<RefCell<Vec<(Listen, Sink)>>>,
     signs_in: bool,
     held: Arc<Mutex<Held>>,
+    signed_out: Rc<Cell<u32>>,
 }
 
 /// Answers that wait until the test lets them through.
@@ -72,6 +73,11 @@ impl Fake {
         self
     }
 
+    /// How often the page for signing in was asked for.
+    pub fn signed_out_times(&self) -> u32 {
+        self.signed_out.get()
+    }
+
     /// The questions of a kind so far.
     pub fn asked<O: Op>(&self) -> Vec<O> {
         let asked = self.asked.borrow();
@@ -96,6 +102,10 @@ impl Fake {
 impl Transport for Fake {
     fn signs_in(&self) -> bool {
         self.signs_in
+    }
+
+    fn signed_out(&self) {
+        self.signed_out.set(self.signed_out.get() + 1);
     }
 
     fn call(&self, name: &'static str, body: String) -> Reply<String> {

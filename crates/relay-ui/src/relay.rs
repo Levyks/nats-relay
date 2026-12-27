@@ -149,13 +149,6 @@ impl Relay {
         Box::pin(async move { answer.await.map_err(|error| words.error(error)) })
     }
 
-    /// Signs in to the web console.
-    pub(crate) fn sign_in(self, name: String, password: String, remember: bool) -> Reply<()> {
-        let answer = self.client().transport().sign_in(name, password, remember);
-        let words = Words::now();
-        Box::pin(async move { answer.await.map_err(|error| words.error(error)) })
-    }
-
     /// See [`Client::listen`].
     pub fn listen(
         self,

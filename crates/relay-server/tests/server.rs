@@ -140,6 +140,39 @@ async fn only_who_asks_for_it_stays_signed_in() {
 }
 
 #[tokio::test]
+async fn every_address_is_the_sign_in_page_until_there_is_a_session() {
+    let (server, _, _dir) = server(Options::default()).await;
+    let get = |path: &str, cookie: &str| {
+        let request = Request::get(path).header(header::COOKIE, cookie);
+        request.body(Body::empty()).unwrap()
+    };
+    let is_sign_in = |answer: &Answer| answer.body.contains("autocomplete=\"current-password\"");
+    for path in ["/", "/index.html", "/c/1/streams/orders.v1"] {
+        let page = send(&server, get(path, "")).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert!(is_sign_in(&page), "{path}");
+        assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
+    }
+    let stale = "__Host-relay_session=nothing";
+    assert!(is_sign_in(&send(&server, get("/", stale)).await));
+    let cookie = sign_in(&server, "admin", "correct horse").await.cookie();
+    let page = send(&server, get("/c/1", &cookie)).await;
+    assert!(!is_sign_in(&page));
+    assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
+
+    let style = send(&server, get("/sign-in/style.css", "")).await;
+    let kind = style.headers[header::CONTENT_TYPE].to_str().unwrap();
+    assert!(kind.starts_with("text/css"), "{kind}");
+    // The page knows the server's words for a wrong password, to translate them.
+    let script = send(&server, get("/sign-in/script.js", "")).await;
+    let refused = sign_in(&server, "admin", "wrong").await;
+    let refused: serde_json::Value = serde_json::from_str(&refused.body).unwrap();
+    let words = refused["text"].as_str().unwrap();
+    assert!(script.body.contains(&format!("\"{words}\"")), "{words}");
+    assert!(script.body.contains("error?.text === ENGLISH.wrong"));
+}
+
+#[tokio::test]
 async fn without_a_session_nothing_is_answered_and_signing_out_ends_it() {
     let (server, _, _dir) = server(Options::default()).await;
     assert_eq!(who_am_i(&server, "").await, StatusCode::UNAUTHORIZED);

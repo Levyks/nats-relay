@@ -614,6 +614,7 @@ async fn protobuf_from_the_schema_to_every_screen() {
     let item = bytes(&backend, "shop.v1.Item", r#"{"data":"x"}"#).await;
     let mut opened = nats.subscribe("rpc.Orders.*.Watch").await.unwrap();
     nats.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let reply = "_INBOX.web.watch";
     let open = [("Rpc-Id", "watch"), ("Rpc-Frame", "open")];
     send(
@@ -653,7 +654,9 @@ async fn protobuf_from_the_schema_to_every_screen() {
     .await
     .unwrap();
     let mut heard = nats.subscribe("orders.new").await.unwrap();
+    // A flush only writes: the server takes the subscription in a moment later.
     nats.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let publish = Publish {
         cluster: ID,
         draft: Draft {

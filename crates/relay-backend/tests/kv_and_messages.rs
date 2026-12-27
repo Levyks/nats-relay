@@ -503,6 +503,9 @@ async fn watching_cuts_bodies_and_ends_with_the_listener() {
     };
     let mut listener = relay.backend.listen(&Caller::Local, watch).await.unwrap();
     assert_eq!(next(&mut listener).await, LiveEvent::Started);
+    // Relay's flush only writes, so on a busy computer the server may not have the
+    // subscriptions yet.
+    settle().await;
     let body = "x".repeat(40_000);
     relay.nats.publish("orders.new", body.into()).await.unwrap();
     relay
