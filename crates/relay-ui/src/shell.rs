@@ -236,12 +236,13 @@ fn sidebar(relay: Relay) -> impl View {
                 ]
                 .gap(12)
                 .align(Alignment::Center)
-                .padding(Insets::uniform_xy(12.0, 2.0)),
+                .padding(Insets::uniform_xy(4.0, 0.0)),
             )
         })
         .footer_items(vec![
             nav_route(Route::Settings, t.nav.settings).icon(icons::SETTINGS),
         ])
+        .header_beside_button()
         .display_mode(PaneDisplayMode::Auto)
         // The default width cuts the longest Portuguese name.
         .pane_width(248.0);
@@ -258,7 +259,10 @@ fn sidebar(relay: Relay) -> impl View {
     )
 }
 
-fn logo() -> impl View {
+/// The name, which is the same in every language.
+pub(crate) const APP: &str = "Relay";
+
+pub(crate) fn logo() -> impl View {
     let white = icon(icons::AUDIO_LINES).color(Color::WHITE).size(18.0);
     border(white)
         .padding(Insets::uniform(8.0))
@@ -318,7 +322,7 @@ fn cluster_page(relay: Relay, id: ClusterId, page: Page) -> AnyView {
 }
 
 /// Which of the two languages is on.
-fn language(relay: Relay) -> impl View {
+pub(crate) fn language(relay: Relay) -> impl View {
     segmented([false, true], relay.portuguese())
         .label(|portuguese| if *portuguese { "PT" } else { "EN" })
         .accessible_label(translations().top.language)
@@ -399,7 +403,8 @@ fn top_bar(relay: Relay) -> impl View {
     breakpoints(move || bar(relay, false)).at(720.0, move || bar(relay, true))
 }
 
-fn bar(relay: Relay, wide: bool) -> impl View {
+/// Switches between light and dark.
+pub(crate) fn theme_button(relay: Relay) -> impl View {
     let t = translations().top;
     // What is on screen: until the user chooses, the theme is that of the system.
     let system = system_dark();
@@ -415,6 +420,11 @@ fn bar(relay: Relay, wide: bool) -> impl View {
             ThemeMode::Dark
         })
     };
+    icon_button(icons::MOON, t.theme).quiet().on_click(theme)
+}
+
+fn bar(relay: Relay, wide: bool) -> impl View {
+    let t = translations().top;
     let search = if wide {
         button(t.search)
             .content(
@@ -442,7 +452,7 @@ fn bar(relay: Relay, wide: bool) -> impl View {
     let end = row![
         search,
         show(wide, language(relay)),
-        icon_button(icons::MOON, t.theme).quiet().on_click(theme),
+        theme_button(relay),
         show(
             relay.transport_signs_in(),
             icon_button(icons::LOG_OUT, t.sign_out)

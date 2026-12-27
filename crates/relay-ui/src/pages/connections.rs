@@ -1,7 +1,7 @@
 //! Who is connected, page by page, and one connection.
 
 use crate::monitor_parts as parts;
-use crate::parts::{CARD_END, inset, page, title_row, trail};
+use crate::parts::{CARD_END, inset, page, steady, title_row, trail};
 use crate::{Page, Relay, Route};
 use relay_api::ClusterId;
 use relay_api::monitor::{
@@ -87,10 +87,11 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId, server: Option<String>) -> 
             offset: offset.get(),
             limit: ROWS,
         };
+        let of_closed = question.closed;
         let answer = ready.then(|| relay.call(question));
         async move {
             match answer {
-                Some(answer) => answer.await.map(Some),
+                Some(answer) => answer.await.map(|a| Some((of_closed, a))),
                 None => Ok(None),
             }
         }
@@ -101,8 +102,11 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId, server: Option<String>) -> 
     let unseen = signal(0u64);
     let missing = signal(Vec::new());
     let answered = signal(false);
+    // The columns change with the rows, not with the switch.
+    let rows_closed = signal(false);
     Effect::new(move || {
-        if let Some(answer) = data.value().flatten() {
+        if let Some((of_closed, answer)) = data.value().flatten() {
+            rows_closed.set_if_changed(of_closed);
             rows.set_if_changed(answer.value.rows);
             total.set_if_changed(answer.value.total);
             unseen.set_if_changed(answer.value.unseen);
@@ -198,17 +202,18 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId, server: Option<String>) -> 
                 move || unseen.get() > 0,
                 info_bar(move || t.unseen(parts::count(relay, unseen.get())).get()).warning(),
             ),
-            show(move || data.is_loading(), skeleton_text(5)),
-            show(
-                move || answered.get(),
-                col![
-                    card(inset(connection_table(relay, cluster, rows, closed)))
-                        .padding(Insets::uniform(0.0)),
-                    pager,
-                ]
-                .gap(12)
-                .stretch(),
+            steady(
+                data,
+                card(inset(connection_table(
+                    relay,
+                    cluster,
+                    rows,
+                    rows_closed,
+                    answered,
+                )))
+                .padding(Insets::uniform(0.0)),
             ),
+            show(move || answered.get(), pager),
         ]
         .gap(16)
         .stretch(),
@@ -220,6 +225,7 @@ fn connection_table(
     cluster: ClusterId,
     rows: RwSignal<Vec<Connection>>,
     closed: RwSignal<bool>,
+    answered: RwSignal<bool>,
 ) -> impl View {
     dyn_view(
         move || closed.get(),
@@ -292,7 +298,14 @@ fn connection_table(
                 .edge_padding(7.0)
                 .corner_radii(CARD_END)
                 .cell_padding(10.0)
-                .empty(move || text(t.none).muted())
+                .empty(move || {
+                    text(move || {
+                        if answered.get() { t.none } else { t.loading }
+                            .get()
+                            .to_string()
+                    })
+                    .muted()
+                })
                 .on_activate(move |(server, cid)| {
                     relay.open(cluster, Page::Connection(server, cid));
                 })

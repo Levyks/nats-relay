@@ -81,6 +81,14 @@ impl Relay {
         })
     }
 
+    /// Puts a choice on, and keeps it if somebody is signed in to keep it for.
+    fn choose(self, keep: Action<Preferences, ()>, preferences: Preferences) {
+        self.apply(preferences);
+        if self.me.with_untracked(Option::is_some) {
+            keep.run(preferences);
+        }
+    }
+
     /// Whether Portuguese is on; setting it is kept. Call in a view.
     pub(crate) fn portuguese(self) -> Binding<bool> {
         let keep = self.keeper();
@@ -98,8 +106,7 @@ impl Relay {
                     language: Some(language),
                     theme: None,
                 };
-                self.apply(chosen);
-                keep.run(chosen);
+                self.choose(keep, chosen);
             },
         )
     }
@@ -119,8 +126,7 @@ impl Relay {
                     theme: Some(theme),
                     language: None,
                 };
-                self.apply(chosen);
-                keep.run(chosen);
+                self.choose(keep, chosen);
             },
         )
     }

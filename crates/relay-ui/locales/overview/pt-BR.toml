@@ -2,6 +2,7 @@ title = "Visão geral"
 live = "Ao vivo"
 paused = "Pausado"
 interval = "Intervalo"
+retry = "Tentar de novo"
 failed = "Não foi possível ler a visão geral"
 unknown = "—"
 
