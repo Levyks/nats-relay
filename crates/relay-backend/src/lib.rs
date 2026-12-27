@@ -5,10 +5,12 @@
 //! Each area answers its questions in a file of `ops`.
 
 mod audit;
+mod encode;
 mod gate;
 mod hub;
 mod live;
 mod ops;
+mod read;
 pub mod schema;
 mod store;
 mod vault;
@@ -111,4 +113,18 @@ pub(crate) fn now() -> relay_api::Time {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
     relay_api::Time(since.as_millis() as i64)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A backend of its own, with an empty database.
+    pub(crate) async fn backend() -> (Backend, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().to_owned();
+        let key = Some([1; 32]);
+        let backend = Backend::open(Config { data_dir, key }).await.unwrap();
+        (backend, dir)
+    }
 }
