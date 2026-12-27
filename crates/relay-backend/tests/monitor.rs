@@ -63,7 +63,19 @@ pub async fn until<O: Op + Clone>(
 where
     O::Out: std::fmt::Debug,
 {
-    let end = Instant::now() + Duration::from_secs(20);
+    until_within(20, backend, op, enough).await
+}
+
+pub async fn until_within<O: Op + Clone>(
+    seconds: u64,
+    backend: &Backend,
+    op: O,
+    enough: impl Fn(&O::Out) -> bool,
+) -> O::Out
+where
+    O::Out: std::fmt::Debug,
+{
+    let end = Instant::now() + Duration::from_secs(seconds);
     loop {
         let answer = ask(backend, op.clone()).await;
         match answer {

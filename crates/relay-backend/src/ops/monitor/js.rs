@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 const STREAMS: usize = 2_000;
 const CONSUMERS: usize = 10_000;
+/// Half a minute, in the nanoseconds that NATS counts in.
+const SILENT: u64 = 30_000_000_000;
 
 #[derive(Debug, Default)]
 pub(crate) struct Account {
@@ -57,6 +59,13 @@ async fn request(nats: &Nats, what: &str, body: Value) -> Result<Value> {
     }
 }
 
+/// A server that was stopped is often not called offline: the leader only says
+/// that the replica is not current and when it last heard of it, if ever.
+fn silent(replica: &Value) -> bool {
+    let heard = replica.get("active").and_then(Value::as_u64);
+    !flag(replica, "current") && heard.is_some_and(|ns| ns == 0 || ns > SILENT)
+}
+
 fn group(v: &Value) -> Group {
     let Some(cluster) = v.get("cluster") else {
         return Group::default();
@@ -64,7 +73,7 @@ fn group(v: &Value) -> Group {
     let replicas = list(cluster, "replicas").iter().map(|r| Replica {
         server: text(r, "name"),
         current: flag(r, "current"),
-        offline: flag(r, "offline"),
+        offline: flag(r, "offline") || silent(r),
         lag: number(r, "lag"),
     });
     let replicas: Vec<_> = replicas.collect();
@@ -190,6 +199,16 @@ pub(crate) async fn listing(nats: &Nats) -> Result<Listing> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stopped_replica_as_2_15_says_it() {
+        let stream = stream_fact(&json!({"cluster": {"leader": "n1", "replicas": [
+            {"name": "n0", "current": true, "active": 54797700},
+            {"name": "n2", "current": false, "active": 0, "lag": 4},
+            {"name": "n3", "current": false, "active": 1000000, "lag": 4}]}}));
+        let offline: Vec<bool> = stream.group.replicas.iter().map(|r| r.offline).collect();
+        assert_eq!(offline, [false, true, false]);
+    }
 
     #[test]
     fn a_stream_and_a_consumer() {

@@ -71,6 +71,19 @@ pub(crate) fn duration_us(text: &str) -> Option<u64> {
     (!text.is_empty()).then_some(total as u64)
 }
 
+/// What clients sent or got. Newer servers say it apart from what the servers
+/// of a cluster pass to each other, which would count a message twice.
+fn traffic(v: &Value, clients: &str, all: &str) -> u64 {
+    number(
+        v,
+        if v.get(clients).is_some() {
+            clients
+        } else {
+            all
+        },
+    )
+}
+
 /// One `/varz`. `meta_leader` comes from `/jsz` and is set by who has both.
 pub(crate) fn server(v: &Value) -> Server {
     let jetstream = v.get("jetstream").and_then(|js| {
@@ -101,10 +114,10 @@ pub(crate) fn server(v: &Value) -> Server {
         connections: number(v, "connections") as u32,
         subscriptions: number(v, "subscriptions") as u32,
         slow_consumers: number(v, "slow_consumers"),
-        in_msgs: number(v, "in_msgs"),
-        out_msgs: number(v, "out_msgs"),
-        in_bytes: number(v, "in_bytes"),
-        out_bytes: number(v, "out_bytes"),
+        in_msgs: traffic(v, "in_client_msgs", "in_msgs"),
+        out_msgs: traffic(v, "out_client_msgs", "out_msgs"),
+        in_bytes: traffic(v, "in_client_bytes", "in_bytes"),
+        out_bytes: traffic(v, "out_client_bytes", "out_bytes"),
         started: time(v, "start"),
         jetstream,
         meta_leader: false,
