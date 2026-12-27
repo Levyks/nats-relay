@@ -3,13 +3,10 @@
 use crate::StreamTab;
 use crate::parts::{page, steady, title_row};
 use crate::{Page, Relay, Route};
-use relay_api::ClusterId;
 use relay_api::monitor::{Reach, ReachOf, SubjectNode, SubjectTree};
+use relay_api::{ApiError, ClusterId};
 use sagui::prelude::*;
 use sagui_icons as icons;
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
 
 sagui_i18n::load! {
     en: "locales/subjects/en.toml",
@@ -33,6 +30,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId, subject: Option<String>) 
     let typed = signal(subject.clone().unwrap_or_default());
     // Asking stays on this page, so that the tree stays open as it was.
     let asked = signal(subject);
+    relay.keep_address(cluster, move || Page::Subjects(asked.get()));
     let ask = move || {
         let subject = typed.get_untracked().trim().to_owned();
         if !subject.is_empty() {
@@ -201,8 +199,6 @@ fn node(node: SubjectNode) -> Node {
     }
 }
 
-type Waiting = Rc<RefCell<HashMap<String, TreeLoad<Node, String>>>>;
-
 fn tree_panel(
     relay: Relay,
     cluster: ClusterId,
@@ -223,21 +219,15 @@ fn tree_panel(
             top.set(found.into_iter().map(node).collect());
         }
     });
-    // The branches that are being asked for, each by a load of its own below.
-    let waiting: Waiting = Rc::default();
-    let wanted = signal(Vec::<String>::new());
-    let asking = waiting.clone();
     let selected = signal(None::<String>);
     let branches = tree(top, |n: &Node| n.path.clone())
         .label(|n: &Node| &n.label)
-        .lazy(
+        .await_children(
             |n| n.children,
-            move |path: &String, request| {
-                asking.borrow_mut().insert(path.clone(), request);
-                wanted.update(|all| {
-                    all.retain(|p| p != path);
-                    all.push(path.clone());
-                });
+            move |path: &String| {
+                let under = Some(path.clone());
+                let found = relay.call(SubjectTree { cluster, under });
+                async move { Ok::<_, ApiError>(found.await?.into_iter().map(node).collect()) }
             },
         )
         .selected(selected)
@@ -251,36 +241,6 @@ fn tree_panel(
             choose(path);
         }
     });
-    let loaders = for_each_keyed(
-        wanted,
-        |path: &String| path.clone(),
-        move |_, path| {
-            let path = path.get_untracked();
-            let under = path.clone();
-            let children = load(move || {
-                relay.call(SubjectTree {
-                    cluster,
-                    under: Some(under.clone()),
-                })
-            });
-            let waiting = waiting.clone();
-            Effect::new(move || {
-                let (value, failed) = (children.value(), children.error().is_some());
-                if value.is_none() && !failed {
-                    return;
-                }
-                if let Some(request) = waiting.borrow_mut().remove(&path) {
-                    match value {
-                        Some(found) => request.complete(found.into_iter().map(node).collect()),
-                        None => request.fail(),
-                    };
-                }
-                // Done: a later opening asks anew.
-                wanted.update(|all| all.retain(|p| *p != path));
-            });
-            col![]
-        },
-    );
     card(
         col![
             title_row(
@@ -299,7 +259,6 @@ fn tree_panel(
             ),
             show(move || cut.get(), text(t.tree_cut).caption().muted().wrap()),
             branches,
-            loaders,
         ]
         .gap(8)
         .stretch(),

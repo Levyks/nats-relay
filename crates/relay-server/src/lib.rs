@@ -200,9 +200,8 @@ async fn guard(State(server): State<Server>, request: Request, next: Next) -> Re
     for (name, value) in [
         (
             header::CONTENT_SECURITY_POLICY,
-            // Inline styles: sagui places its hidden text field with one.
             "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; \
-             style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; \
+             style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; \
              font-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
         ),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),

@@ -9,6 +9,10 @@ use sagui::prelude::*;
 use std::path::PathBuf;
 use tokio::runtime::Handle;
 
+/// Makes the program smaller; memory comes from the system as before.
+#[global_allocator]
+static ALLOCATOR: sagui::Allocator = sagui::Allocator::system();
+
 /// Asks the backend directly.
 struct Local {
     backend: Backend,

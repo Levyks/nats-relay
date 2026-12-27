@@ -8,7 +8,7 @@ use relay_api::messages::{Payload, Reading};
 use relay_api::{ApiError, Blob, ClusterId, Time};
 use relay_ui::testing::Fake;
 use relay_ui::{Page, Route, StreamTab};
-use sagui::headless::TestApp;
+use sagui::headless::{Role, TestApp};
 
 const CLUSTER: ClusterId = ClusterId(1);
 
@@ -274,4 +274,45 @@ fn new_messages_are_counted_and_do_not_move_the_list() {
     ui.button("5 new in the stream").click();
     settle(&mut ui);
     assert_eq!(fake.asked::<MessageList>().len(), 2);
+}
+
+#[test]
+fn the_address_follows_the_tab_and_the_message_and_the_page_stays() {
+    let fake = fake();
+    let stream = |tab| Route::Cluster(CLUSTER, Page::Stream("orders".into(), tab));
+    let (relay, mut ui) = open(&fake, Route::Cluster(CLUSTER, Page::Streams), 1280);
+    settle(&mut ui);
+    relay.router.go(stream(StreamTab::Overview));
+    settle(&mut ui);
+    let asked = fake.asked::<StreamGet>().len();
+    ui.tab("Configuration").click();
+    settle(&mut ui);
+    assert_eq!(relay.router.current(), stream(StreamTab::Configuration));
+    assert_eq!(
+        fake.asked::<StreamGet>().len(),
+        asked,
+        "the page was built again"
+    );
+    // A tab is no page of its own.
+    relay.router.back();
+    settle(&mut ui);
+    assert_eq!(
+        relay.router.current(),
+        Route::Cluster(CLUSTER, Page::Streams)
+    );
+
+    let messages = |seq| Route::Cluster(CLUSTER, Page::Messages("orders".into(), seq));
+    relay.router.go(messages(None));
+    settle(&mut ui);
+    let lists = fake.asked::<MessageList>().len();
+    ui.by_role(Role::ListBoxOption)
+        .name("orders.created.a-rather-long-subject-name.eu-west, #122")
+        .click();
+    settle(&mut ui);
+    assert_eq!(relay.router.current(), messages(Some(122)));
+    assert_eq!(
+        fake.asked::<MessageList>().len(),
+        lists,
+        "the list was asked again"
+    );
 }

@@ -310,6 +310,7 @@ async fn errors_keep_their_body_and_pages_their_headers() {
         .unwrap();
     assert!(policy.contains("frame-ancestors 'none'"));
     assert!(policy.contains("'wasm-unsafe-eval'"));
+    assert!(!policy.contains("'unsafe-inline'"));
     assert_eq!(page.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     assert_eq!(page.headers[header::REFERRER_POLICY], "no-referrer");
     assert_eq!(

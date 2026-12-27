@@ -15,7 +15,7 @@ An open source console for NATS, as a desktop application and as a web server. R
 
 ## The user interface
 
-It is built with sagui, a Rust GUI library. Do not guess its API: it is young, and what you remember is wrong. Its folder is `../libs/sagui/.claude/worktrees/relay-0.6`, **read-only for you**. Read `crates/sagui/docs/ai-agents.md` there first and then the guides it names. `trial/console` there is an earlier Relay on made-up data: take its screens as the model for look and density, and copy what is useful.
+It is built with sagui, a Rust GUI library. Do not guess its API: it is young, and what you remember is wrong. Its folder is `../libs/sagui/.claude/worktrees/relay-0.6`, **read-only for you**. Read `crates/sagui/docs/ai-agents.md` there first and then the guides it names.
 
 Something missing or broken in sagui: do not work around it silently and do not change sagui. Write it in your report with a small example.
 

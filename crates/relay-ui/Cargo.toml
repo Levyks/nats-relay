@@ -24,14 +24,6 @@ sagui-icons.workspace = true
 serde_json.workspace = true
 web-time.workspace = true
 
-# A browser is asked for its time zone, so the web console does not carry the
-# database of all of them.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-js-sys = "0.3"
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-jiff = { workspace = true, features = ["default"] }
-
 [dev-dependencies]
 relay-ui = { path = ".", features = ["testing"] }
 async-nats.workspace = true

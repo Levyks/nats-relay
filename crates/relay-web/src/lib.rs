@@ -11,6 +11,10 @@ use sagui::prelude::*;
 use transport::Web;
 use wasm_bindgen::prelude::*;
 
+/// Makes the program smaller; memory comes from the system as before.
+#[global_allocator]
+static ALLOCATOR: sagui::Allocator = sagui::Allocator::system();
+
 #[wasm_bindgen(start)]
 pub fn start() {
     let web = Web::default();

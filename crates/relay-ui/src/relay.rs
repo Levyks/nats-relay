@@ -7,6 +7,7 @@ use crate::{Page, Route, languages};
 use relay_api::access::{Language, Me, Preferences, PreferencesSet, ThemeChoice};
 use relay_api::clusters::Cluster;
 use relay_api::{ClusterId, Level, Listen, LiveEvent, Op};
+use sagui::core::reactive::untracked;
 use sagui::localization::Localization;
 use sagui::prelude::*;
 
@@ -167,6 +168,20 @@ impl Relay {
     /// Opens a page of a cluster.
     pub fn open(self, cluster: ClusterId, page: Page) {
         self.router.go(Route::Cluster(cluster, page));
+    }
+
+    /// Keeps the address at what is open on a page: a tab, or a chosen row. The page
+    /// stays as it is. Call in the view of that page.
+    pub(crate) fn keep_address(self, cluster: ClusterId, page: impl Fn() -> Page + 'static) {
+        Effect::new(move || {
+            let page = page();
+            // A page that was left is kept for a while, and must not speak for the
+            // one on show.
+            let shown = untracked(|| self.router.current());
+            if let Some(route) = shown.on_same_page(cluster, page) {
+                self.router.set_current(route);
+            }
+        });
     }
 
     /// A cluster by its id. Tracked.

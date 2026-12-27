@@ -143,7 +143,7 @@ pub(crate) fn screen(
             if fresh {
                 *found = Found::default();
             }
-            // A key twice would end the program, whatever a server answers.
+            // Two answers may overlap.
             for row in page.rows {
                 if !found.rows.iter().rev().any(|r| r.seq == row.seq) {
                     found.rows.push(row);
@@ -186,6 +186,7 @@ pub(crate) fn screen(
             chosen.set_if_changed(Some(seq));
         }
     });
+    relay.keep_address(cluster, move || Page::Messages(name.get(), chosen.get()));
     let deleting = signal(false);
     let erase = signal(false);
     // The message that a delete was asked for: that on screen, not one on its way.
@@ -679,12 +680,12 @@ fn shown(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parts::test_zone;
+    use crate::parts::test_offset;
     use relay_api::Time;
 
     #[test]
     fn a_written_time_comes_back_as_it_was() {
-        test_zone("UTC");
+        test_offset(0);
         let time = parse_time("2026-12-27 10:30").unwrap();
         assert_eq!(date_time(time), "2026-12-27 10:30:00 UTC");
         assert_eq!(parse_time("1970-01-01 00:00:01"), Some(Time(1000)));
@@ -699,10 +700,10 @@ mod tests {
 
     #[test]
     fn a_time_is_written_in_the_zone_of_the_user() {
-        test_zone("America/Sao_Paulo");
+        test_offset(-3);
         let time = parse_time("2026-12-27 07:30").unwrap();
         assert_eq!(date_time(time), "2026-12-27 07:30:00 -03");
-        test_zone("UTC");
+        test_offset(0);
         assert_eq!(date_time(time), "2026-12-27 10:30:00 UTC");
     }
 }

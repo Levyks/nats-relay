@@ -26,6 +26,17 @@ pub enum StreamTab {
     Configuration,
 }
 
+impl StreamTab {
+    /// The tab at this place, from the left.
+    pub(crate) fn at(place: usize) -> Self {
+        match place {
+            1 => Self::Consumers,
+            2 => Self::Configuration,
+            _ => Self::Overview,
+        }
+    }
+}
+
 /// A page about one cluster.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Page {
@@ -57,7 +68,32 @@ pub enum Page {
     Lab,
 }
 
+impl Page {
+    /// Whether both are the same page, on which only something else is open.
+    fn same_page(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Stream(a, _), Self::Stream(b, _))
+            | (Self::Messages(a, _), Self::Messages(b, _))
+            | (Self::Bucket(a, _), Self::Bucket(b, _)) => a == b,
+            (Self::Subjects(_), Self::Subjects(_))
+            | (Self::Calls(_), Self::Calls(_))
+            | (Self::Schemas(_), Self::Schemas(_)) => true,
+            _ => false,
+        }
+    }
+}
+
 impl Route {
+    /// This route with `page` in it, if that is the page on show already.
+    pub(crate) fn on_same_page(&self, cluster: ClusterId, page: Page) -> Option<Self> {
+        match self {
+            Self::Cluster(id, shown) if *id == cluster && shown.same_page(&page) => {
+                Some(Self::Cluster(cluster, page))
+            }
+            _ => None,
+        }
+    }
+
     pub fn cluster(&self) -> Option<ClusterId> {
         match self {
             Self::Cluster(id, _) => Some(*id),

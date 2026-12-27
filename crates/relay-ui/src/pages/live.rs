@@ -496,7 +496,7 @@ mod tests {
     #[test]
     fn times_are_told_to_the_millisecond() {
         use relay_api::Time;
-        crate::parts::test_zone("America/Sao_Paulo");
+        crate::parts::test_offset(-3);
         assert_eq!(clock_ms(Time(1_798_373_071_250)), "09:04:31.250");
         assert_eq!(zone_name(Time(1_798_373_071_250)), "-03");
     }

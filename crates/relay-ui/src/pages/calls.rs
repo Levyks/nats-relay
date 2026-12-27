@@ -88,6 +88,7 @@ pub fn screen(relay: Relay, cluster: ClusterId, call: Option<String>) -> impl Vi
         interrupted: signal(false),
         importing: signal(false),
     };
+    relay.keep_address(cluster, move || Page::Calls(screen.selected.get()));
     let list = load(move || {
         relay.call(CallList {
             cluster,

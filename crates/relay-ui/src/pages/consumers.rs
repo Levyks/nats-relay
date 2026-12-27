@@ -564,7 +564,7 @@ fn whole(one: One, trend: RwSignal<Vec<f64>>) -> impl View {
         .min_column_width(320.0)
         .gap(24),
         col![text(t.replicas).heading(), replicas].gap(8).stretch(),
-        text(t.raw).heading(),
+        text(t.raw).heading().wrap(),
         code_box(move || raw.value().unwrap_or_default())
             .language(syntax::JSON)
             .rows(4, 24)

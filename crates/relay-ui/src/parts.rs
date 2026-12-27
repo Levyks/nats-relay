@@ -3,7 +3,7 @@
 
 use crate::Relay;
 use jiff::civil::DateTime;
-use jiff::tz::TimeZone;
+use jiff::tz::{Offset, TimeZone};
 use jiff::{Timestamp, Zoned};
 use relay_api::Time;
 use sagui::prelude::*;
@@ -102,62 +102,29 @@ pub(crate) fn bytes(relay: Relay, value: u64) -> String {
     format!("{size} {}", units[unit])
 }
 
-/// The time zone that every time on screen is told in: that of the computer.
-#[cfg(not(target_arch = "wasm32"))]
-fn zone(_: Timestamp) -> TimeZone {
-    #[cfg(any(test, feature = "testing"))]
-    if let Some(zone) = TESTED.with(|z| z.borrow().clone()) {
-        return zone;
-    }
-    TimeZone::system()
-}
-
-/// How far the browser is from UTC at that moment. It gives no short name that fits,
-/// so a zone is called by its offset, `+01`.
-#[cfg(target_arch = "wasm32")]
-fn zone(at: Timestamp) -> TimeZone {
-    let at = js_sys::Date::new(&(at.as_millisecond() as f64).into());
-    // JavaScript counts the minutes from local time to UTC.
-    let seconds = -(at.get_timezone_offset() * 60.0) as i32;
-    jiff::tz::Offset::from_seconds(seconds).map_or(TimeZone::UTC, TimeZone::fixed)
+/// How far the clock of the user is ahead of UTC at that moment. The system gives no
+/// short name that fits, so a zone is called by its offset, `+01`.
+fn offset(at: Timestamp) -> Offset {
+    Offset::from_seconds(sagui::utc_offset(at.as_second())).unwrap_or(Offset::UTC)
 }
 
 /// The moment that a clock of the user shows this.
-#[cfg(not(target_arch = "wasm32"))]
 fn moment(written: DateTime) -> Option<Timestamp> {
-    let zoned = written.to_zoned(zone(Timestamp::UNIX_EPOCH)).ok()?;
-    Some(zoned.timestamp())
+    // The offset is that of the moment looked for, which is less than a day away.
+    let near = Offset::UTC.to_timestamp(written).ok()?;
+    let near = offset(near).to_timestamp(written).ok()?;
+    offset(near).to_timestamp(written).ok()
 }
 
-#[cfg(target_arch = "wasm32")]
-fn moment(written: DateTime) -> Option<Timestamp> {
-    let date = js_sys::Date::new_with_year_month_day_hr_min_sec(
-        written.year() as u32,
-        i32::from(written.month()) - 1,
-        written.day().into(),
-        written.hour().into(),
-        written.minute().into(),
-        written.second().into(),
-    );
-    Timestamp::from_millisecond(date.get_time() as i64).ok()
-}
-
-#[cfg(any(test, feature = "testing"))]
-thread_local! {
-    /// Set by tests, which must not depend on where they run.
-    static TESTED: std::cell::RefCell<Option<TimeZone>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Tells every time as in the zone of this name from now on, on this thread.
-#[cfg(any(test, feature = "testing"))]
-pub(crate) fn test_zone(name: &str) {
-    let zone = TimeZone::get(name).expect("a time zone");
-    TESTED.with(|z| *z.borrow_mut() = Some(zone));
+/// Tells every time on this thread as this many hours ahead of UTC.
+#[cfg(test)]
+pub(crate) fn test_offset(hours: i32) {
+    let _ = sagui::headless::TestApp::builder().utc_offset(hours * 3600);
 }
 
 fn zoned(time: Time) -> Zoned {
     let at = Timestamp::from_millisecond(time.0).unwrap_or_default();
-    at.to_zoned(zone(at))
+    at.to_zoned(TimeZone::fixed(offset(at)))
 }
 
 /// `2026-12-27 10:27:03 -03`.
@@ -176,7 +143,7 @@ pub(crate) fn time_of_day(time: Time) -> (u8, u8, u8) {
     (at.hour() as u8, at.minute() as u8, at.second() as u8)
 }
 
-/// What the zone is called at `time`: `-03`, `CEST`, `UTC`.
+/// What the zone is called at `time`: `-03`, `UTC`.
 pub(crate) fn zone_name(time: Time) -> String {
     zoned(time).strftime("%Z").to_string()
 }

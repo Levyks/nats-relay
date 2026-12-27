@@ -115,6 +115,7 @@ pub fn screen(relay: Relay, cluster: ClusterId, file: Option<String>) -> impl Vi
         deleting: signal(None),
         paths: signal(Vec::new()),
     };
+    relay.keep_address(cluster, move || crate::Page::Schemas(page.selected.get()));
     let list = load(move || relay.call(SchemaList { cluster }));
     Effect::new(move || {
         if let Some(all) = list.value() {

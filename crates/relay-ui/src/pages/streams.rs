@@ -206,6 +206,9 @@ pub(crate) fn detail(
     let t = translations().detail;
     let tab = signal(opened_on as usize);
     let name = signal(name);
+    relay.keep_address(cluster, move || {
+        Page::Stream(name.get(), StreamTab::at(tab.get()))
+    });
     let data = load(move || {
         let stream = name.get();
         maybe(relay.call(StreamGet { cluster, stream }))
@@ -506,7 +509,7 @@ fn configuration(
                 ],
             ),
             summary,
-            text(t.raw).heading(),
+            text(t.raw).heading().wrap(),
             code_box(move || raw.value().unwrap_or_default())
                 .language(syntax::JSON)
                 .rows(4, 24)

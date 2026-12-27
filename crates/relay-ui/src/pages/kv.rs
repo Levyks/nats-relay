@@ -364,6 +364,9 @@ pub(crate) fn bucket(
         dropping: signal(false),
         history: signal(Vec::new()),
     };
+    relay.keep_address(cluster, move || {
+        Page::Bucket(place.bucket.get(), place.chosen.get())
+    });
     let buckets = load(move || relay.call(BucketList { cluster }));
     let config = memo(move || {
         let name = place.bucket.get();
