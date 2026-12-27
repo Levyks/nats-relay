@@ -26,3 +26,5 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+# The tests ask the monitoring of a real server over plain HTTP.
+tokio = { workspace = true, features = ["io-util", "net"] }

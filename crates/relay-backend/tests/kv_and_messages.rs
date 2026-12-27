@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 struct Server {
     process: Child,
     url: String,
+    monitor: String,
     _store: tempfile::TempDir,
 }
 
@@ -32,14 +33,18 @@ async fn server() -> Option<Server> {
         eprintln!("RELAY_TEST_NATS_SERVER is not set: nothing is tried against a server.");
         return None;
     };
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let free = || {
+        std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    };
+    let (port, monitor) = (free(), free());
     let store = tempfile::tempdir().unwrap();
     let process = Command::new(program)
-        .args(["-a", "127.0.0.1", "-js", "-p", &port.to_string(), "-sd"])
+        .args(["-a", "127.0.0.1", "-js", "-p", &port.to_string()])
+        .args(["-m", &monitor.to_string(), "-sd"])
         .arg(store.path())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -48,6 +53,7 @@ async fn server() -> Option<Server> {
     let server = Server {
         process,
         url: format!("127.0.0.1:{port}"),
+        monitor: format!("127.0.0.1:{monitor}"),
         _store: store,
     };
     let started = Instant::now();
@@ -523,5 +529,175 @@ async fn watching_cuts_bodies_and_ends_with_the_listener() {
             started.elapsed() < Duration::from_secs(20),
             "still listened"
         );
+    }
+}
+
+/// A second program writes while this one holds a revision: what each expectation
+/// does then.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_expectation_against_a_key_that_somebody_else_changed() {
+    let Some(server) = server().await else { return };
+    let relay = relay(&server).await;
+    relay
+        .ask(BucketCreate {
+            cluster: CLUSTER,
+            config: bucket(),
+        })
+        .await
+        .unwrap();
+    // The other writes without Relay.
+    let other = relay.js.get_key_value("FLAGS").await.unwrap();
+    let conflict = |answer: Result<u64, ApiError>| {
+        assert!(matches!(answer, Err(ApiError::Conflict(_))), "{answer:?}");
+    };
+
+    other.put("k", "theirs".into()).await.unwrap();
+    conflict(relay.put("k", "mine", Expect::New).await);
+    let had = relay.put("k", "mine", Expect::Anything).await.unwrap();
+    let now = other.put("k", "theirs".into()).await.unwrap();
+    conflict(
+        relay
+            .put("k", "mine", Expect::Revision { revision: had })
+            .await,
+    );
+    for purge in [false, true] {
+        let answer = relay
+            .remove("k", Expect::Revision { revision: had }, purge)
+            .await;
+        assert!(matches!(answer, Err(ApiError::Conflict(_))), "{answer:?}");
+        let answer = relay.remove("k", Expect::New, purge).await;
+        assert!(matches!(answer, Err(ApiError::Conflict(_))), "{answer:?}");
+    }
+    assert_eq!(other.entry("k").await.unwrap().unwrap().revision, now);
+    relay
+        .remove("k", Expect::Revision { revision: now }, false)
+        .await
+        .unwrap();
+    // Deleted by this one, written again by the other: the old revision is no good.
+    let again = other.put("k", "back".into()).await.unwrap();
+    let marker = relay.history("k").await[1].revision;
+    conflict(
+        relay
+            .put("k", "mine", Expect::Revision { revision: marker })
+            .await,
+    );
+
+    // An old revision comes back as a new one, on the condition of the latest.
+    let history = relay.history("k").await;
+    let old = history
+        .iter()
+        .rfind(|r| r.value.is_some())
+        .and_then(|r| r.value.clone())
+        .unwrap();
+    let restored = relay
+        .ask(KeyPut {
+            cluster: CLUSTER,
+            bucket: "FLAGS".into(),
+            key: "k".into(),
+            value: old.bytes.clone(),
+            expect: Expect::Revision { revision: again },
+        })
+        .await
+        .unwrap();
+    let history = relay.history("k").await;
+    assert_eq!(history[0].revision, restored);
+    assert_eq!(history[0].value.as_ref().unwrap().bytes, old.bytes);
+    assert_eq!(history.len(), 5, "no more than the bucket keeps");
+
+    // Anything goes through whatever happened.
+    other.put("k", "theirs".into()).await.unwrap();
+    relay.remove("k", Expect::Anything, true).await.unwrap();
+    assert_eq!(relay.history("k").await.len(), 1);
+    relay.put("k", "new", Expect::New).await.unwrap();
+    assert_eq!(relay.consumers("KV_FLAGS").await, 0);
+}
+
+/// How many subscriptions the server holds, as its monitoring says.
+async fn subscriptions(monitor: &str, subject: &str) -> usize {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let mut stream = tokio::net::TcpStream::connect(monitor).await.unwrap();
+    let request =
+        format!("GET /connz?subs=1 HTTP/1.1\r\nHost: {monitor}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).await.unwrap();
+    // The server writes `>` as `\u003e`.
+    answer.matches(&format!("\"{subject}")).count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flood_stays_bounded_and_the_subscription_goes_with_the_listener() {
+    let Some(server) = server().await else { return };
+    let relay = relay(&server).await;
+    let watch = Listen::Messages {
+        cluster: CLUSTER,
+        subjects: vec!["flood.>".into()],
+    };
+    let mut listener = relay.backend.listen(&Caller::Local, watch).await.unwrap();
+    assert_eq!(next(&mut listener).await, LiveEvent::Started);
+    settle().await;
+    assert_eq!(subscriptions(&server.monitor, "flood.").await, 1);
+
+    // Nobody reads while it pours.
+    const SENT: u64 = 100_000;
+    let body = bytes::Bytes::from(vec![b'x'; 1024]);
+    for _ in 0..SENT {
+        relay.nats.publish("flood.a", body.clone()).await.unwrap();
+    }
+    relay.nats.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let (mut taken, mut dropped) = (0, 0);
+    while let Ok(Some(event)) = tokio::time::timeout(Duration::from_secs(1), listener.next()).await
+    {
+        match event {
+            LiveEvent::Message(_) => taken += 1,
+            LiveEvent::Dropped { count } => dropped += count,
+            other => panic!("{other:?}"),
+        }
+    }
+    eprintln!("of {SENT}: {taken} taken, {dropped} told as dropped");
+    // The queue to the screen and the one before it bound what is kept.
+    assert!(taken <= 4096 + 1024 + 16, "{taken}");
+    // Nothing goes unsaid: what was not shown was counted.
+    assert_eq!(taken + dropped, SENT);
+
+    drop(listener);
+    let started = Instant::now();
+    while subscriptions(&server.monitor, "flood.").await > 0 {
+        assert!(started.elapsed() < Duration::from_secs(5), "still there");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+impl Relay {
+    async fn remove(&self, key: &str, expect: Expect, purge: bool) -> Result<(), ApiError> {
+        let (cluster, bucket, key) = (CLUSTER, "FLAGS".to_owned(), key.to_owned());
+        if purge {
+            self.ask(KeyPurge {
+                cluster,
+                bucket,
+                key,
+                expect,
+            })
+            .await
+        } else {
+            self.ask(KeyDelete {
+                cluster,
+                bucket,
+                key,
+                expect,
+            })
+            .await
+        }
+    }
+
+    async fn history(&self, key: &str) -> Vec<Revision> {
+        self.ask(KeyHistory {
+            cluster: CLUSTER,
+            bucket: "FLAGS".into(),
+            key: key.into(),
+        })
+        .await
+        .unwrap()
     }
 }

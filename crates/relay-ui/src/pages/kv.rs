@@ -211,12 +211,11 @@ fn bucket_form(
     let storage = signal(was.storage);
     let replicas = signal(was.replicas.max(1));
     let save = task(move |config: BucketConfig| {
-        let answer = if new {
+        if new {
             relay.call(BucketCreate { cluster, config })
         } else {
             relay.call(BucketUpdate { cluster, config })
-        };
-        async move { answer.await }
+        }
     })
     .on_success(move |()| {
         open.set(false);
@@ -1160,7 +1159,7 @@ fn difference(old: &str, new: &str, marked: bool) -> impl View + use<> {
     } else {
         let yours = view(side(|l| !matches!(l, Line::New(_)), false), t.older.get());
         let theirs = view(side(|l| !matches!(l, Line::Old(_)), false), t.newer.get());
-        wrap_panel((yours.width(320.0), theirs.width(320.0)))
+        wrap_panel((yours.width(290.0), theirs.width(290.0)))
             .spacing(12.0)
             .boxed()
     };
@@ -1201,7 +1200,7 @@ fn parse(body: &str, written: Written) -> Option<Vec<u8>> {
         Written::Text => Some(body.as_bytes().to_vec()),
         Written::Hex => {
             let digits: Vec<u8> = body.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-            if digits.len() % 2 != 0 || !digits.iter().all(u8::is_ascii_hexdigit) {
+            if !digits.len().is_multiple_of(2) || !digits.iter().all(u8::is_ascii_hexdigit) {
                 return None;
             }
             let value = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8;

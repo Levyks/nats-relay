@@ -63,6 +63,8 @@ struct Lab {
     seconds: RwSignal<u32>,
     outcome: RwSignal<Option<Outcome>>,
     kept: RwSignal<Option<Kept>>,
+    /// Whether the message was last sent as a request, which a draft remembers.
+    as_request: RwSignal<bool>,
 }
 
 impl Lab {
@@ -121,6 +123,7 @@ impl Lab {
                     .is_none_or(|user| user.admin || saved.owner == Some(user.id))
             })
         });
+        self.as_request.set(saved.request);
         self.kept.set(Some(Kept {
             id: saved.id,
             name: saved.name.clone(),
@@ -145,6 +148,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         seconds: signal(5),
         outcome: signal(None),
         kept: signal(None),
+        as_request: signal(false),
     };
     let drafts = load(move || relay.call(DraftList { cluster }));
     let title = move || {
@@ -156,6 +160,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
     };
 
     let send = task(move |request: bool| {
+        lab.as_request.set(request);
         let draft = lab.draft();
         let publish = (!request).then(|| {
             relay.call(Publish {
@@ -583,7 +588,7 @@ fn save_form(
             cluster: lab.cluster,
             id,
             name: name.clone(),
-            request: !lab.confirm.get_untracked() && draft.subject.starts_with('$'),
+            request: lab.as_request.get_untracked(),
             draft,
             shared,
         });
@@ -684,6 +689,16 @@ fn saved_drafts(lab: Lab, drafts: Load<Vec<SavedDraft>>) -> impl View {
             .id("subject")
             .trimming(TextTrimming::MiddleEllipsis)
             .flex(1.0),
+        Column::computed(t.kind, |d: &SavedDraft| {
+            if d.request {
+                translations().cli_request.get()
+            } else {
+                translations().cli_publish.get()
+            }
+        })
+        .id("kind")
+        .width(110.0)
+        .hide_below(600),
         Column::computed(t.shared, |d: &SavedDraft| {
             if d.shared {
                 translations().shared.get()

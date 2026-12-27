@@ -8,10 +8,13 @@ use crate::schema::{Draft as DraftRow, drafts};
 use crate::{Backend, Result, Tap, now};
 use async_nats::connection::State;
 use async_nats::jetstream::context::PublishErrorKind;
-use async_nats::{HeaderMap, HeaderName, HeaderValue, Request as NatsRequest, RequestErrorKind};
+use async_nats::{
+    Client, HeaderMap, HeaderName, HeaderValue, Request as NatsRequest, RequestErrorKind,
+    Subscriber,
+};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
-use futures_util::stream::select_all;
+use futures_util::stream::{SelectAll, select_all};
 use queria_sqlite::prelude::*;
 use relay_api::live::LiveMessage;
 use relay_api::messages::*;
@@ -27,6 +30,10 @@ const SUBJECTS: usize = 20;
 const BODY: usize = 16 * 1024;
 /// Messages that wait to be read. With `BODY` this bounds what a flood can take.
 const WAITING: usize = 1024;
+/// The messages the client holds for one subscription (its own default).
+const CLIENT_QUEUE: u64 = 64 * 1024;
+/// Without a message for this long, nothing waits in the client.
+const IDLE: Duration = Duration::from_millis(200);
 /// The longest a request waits.
 const PATIENCE_MS: u32 = 120_000;
 /// The most drafts of a cluster, and the longest.
@@ -425,6 +432,49 @@ fn keep(queue: &mpsc::Sender<Arrived>, dropped: &AtomicU64, mut message: async_n
     }
 }
 
+/// A connection for one listener. NATS and the client drop what a connection cannot
+/// take, and a flood must not do that to the one everybody else is using. It also
+/// counts for this listener alone, which is how what was dropped is known.
+async fn own_connection(backend: &Backend, cluster: ClusterId) -> Result<Nats> {
+    let row = backend.cluster_row(cluster).await?;
+    let mut config = backend.whole_config(&row)?;
+    config.system = relay_api::clusters::Auth::None;
+    backend.connect(cluster, config).await
+}
+
+/// Reads the subscriptions as fast as they come, apart from the previews.
+async fn read_all(
+    mut all: SelectAll<Subscriber>,
+    client: Client,
+    queue: mpsc::Sender<Arrived>,
+    dropped: Arc<AtomicU64>,
+) {
+    let statistics = client.statistics();
+    // Received by the connection, taken here, and already told as lost.
+    let (mut seen, mut told) = (0_u64, 0_u64);
+    loop {
+        let next = tokio::time::timeout(IDLE, all.next()).await;
+        let held = match next {
+            Ok(Some(message)) => {
+                seen += 1;
+                keep(&queue, &dropped, message);
+                // While they pour, what is still waiting in the client is not lost.
+                if !seen.is_multiple_of(1024) {
+                    continue;
+                }
+                CLIENT_QUEUE
+            }
+            Ok(None) => return,
+            // Nothing waits, so what is missing was dropped by the client.
+            Err(_) => 0,
+        };
+        let arrived = statistics.in_messages.load(Ordering::Relaxed);
+        let lost = arrived.saturating_sub(seen + told + held);
+        told += lost;
+        dropped.fetch_add(lost, Ordering::Relaxed);
+    }
+}
+
 pub(crate) async fn listen(
     backend: &Backend,
     cluster: ClusterId,
@@ -437,7 +487,7 @@ pub(crate) async fn listen(
     for subject in &subjects {
         check_subject(subject, true)?;
     }
-    let nats = backend.nats(cluster).await?;
+    let nats = own_connection(backend, cluster).await?;
     let mut subscriptions = Vec::new();
     for subject in subjects {
         // Never a queue group: that would take messages from those who work on them.
@@ -453,22 +503,33 @@ pub(crate) async fn listen(
     }
     let (queue, mut waiting) = mpsc::channel(WAITING);
     let dropped = Arc::new(AtomicU64::new(0));
-    // Read apart from the previews, so that they never slow the subscription.
-    let _reader = Stop(tokio::spawn({
-        let dropped = dropped.clone();
-        let mut all = select_all(subscriptions);
-        async move {
-            while let Some(message) = all.next().await {
-                keep(&queue, &dropped, message);
-            }
-        }
-    }));
+    let _reader = Stop(tokio::spawn(read_all(
+        select_all(subscriptions),
+        nats.client.clone(),
+        queue,
+        dropped.clone(),
+    )));
+    let statistics = nats.client.statistics();
+    let mut tick = tokio::time::interval(IDLE);
     let mut nr = 0;
-    while let Some(Arrived { at, message, size }) = waiting.recv().await {
-        let count = dropped.swap(0, Ordering::Relaxed);
-        if count > 0 && !tap.send(LiveEvent::Dropped { count }) {
-            break;
+    loop {
+        let arrived = tokio::select! {
+            arrived = waiting.recv() => match arrived {
+                Some(arrived) => Some(arrived),
+                None => return Ok(()),
+            },
+            _ = tick.tick() => None,
+        };
+        tap.left_out(dropped.swap(0, Ordering::Relaxed));
+        // What passed while the connection was away is gone, and not counted.
+        if statistics.connects.load(Ordering::Relaxed) > 1 {
+            return Err(ApiError::Offline(
+                "The connection was lost, so messages may be missing. Watch again.".into(),
+            ));
         }
+        let Some(Arrived { at, message, size }) = arrived else {
+            continue;
+        };
         let headers = headers_of(message.headers.as_ref());
         let subject = message.subject.to_string();
         let mut payload =
@@ -488,10 +549,9 @@ pub(crate) async fn listen(
             format,
         });
         if !tap.send(event) {
-            break;
+            return Ok(());
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]
