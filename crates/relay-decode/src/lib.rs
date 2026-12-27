@@ -12,4 +12,4 @@ pub mod payload;
 pub mod rules;
 pub mod schema;
 
-pub use schema::{Schemas, SchemaError};
+pub use schema::{SchemaError, Schemas};

@@ -65,7 +65,9 @@ pub fn check_pattern(pattern: &str) -> Result<(), String> {
                 || name_of(part).is_some()
                 || !part.contains(['*', '>', '{', '}']));
         if !fine {
-            return Err(format!("\u{201c}{pattern}\u{201d} is not a subject pattern."));
+            return Err(format!(
+                "\u{201c}{pattern}\u{201d} is not a subject pattern."
+            ));
         }
     }
     Ok(())
@@ -129,7 +131,11 @@ pub fn covers(wide: &str, narrow: &str) -> bool {
 /// inboxes are part of it only where a `down` pattern is under `_INBOX`.
 pub fn subscriptions(profiles: &[Profile]) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
-    for calls in profiles.iter().filter(|p| p.enabled).filter_map(|p| p.calls.as_ref()) {
+    for calls in profiles
+        .iter()
+        .filter(|p| p.enabled)
+        .filter_map(|p| p.calls.as_ref())
+    {
         for template in [&calls.call, &calls.up, &calls.down] {
             if template.is_empty() {
                 continue;
@@ -192,7 +198,10 @@ pub fn method_of(rules: &CallRules, tokens: &Tokens, schemas: &Schemas) -> Resul
             if service.is_some_and(|s| s != short && s != full) {
                 return false;
             }
-            template.replace("{service}", short).replace("{method}", name) == wanted
+            template
+                .replace("{service}", short)
+                .replace("{method}", name)
+                == wanted
         })
         .collect();
     match found[..] {
@@ -433,7 +442,12 @@ pub(crate) mod tests {
         let header = |value: &str| vec![("Rpc-Method".to_owned(), value.to_owned())];
         let fine = resolve(one, &schemas, "a.Orders_Get", &header("shop.v1.Orders/Get"));
         assert!(fine.problem.is_none());
-        let wrong = resolve(one, &schemas, "a.Orders_Get", &header("shop.v1.Orders/Watch"));
+        let wrong = resolve(
+            one,
+            &schemas,
+            "a.Orders_Get",
+            &header("shop.v1.Orders/Watch"),
+        );
         assert!(wrong.problem.unwrap().contains("Rpc-Method says"));
         let unknown = resolve(one, &schemas, "a.Orders_Lose", &[]);
         assert!(unknown.problem.unwrap().contains("Orders_Lose"));
@@ -455,6 +469,8 @@ pub(crate) mod tests {
         let status = vec![("Rpc-Status".to_owned(), "5".to_owned())];
         let all = [profile()];
         let found = resolve(&all, &shop(), "_INBOX.x.1", &status);
-        assert!(matches!(found.format, Format::Protobuf { type_name, .. } if type_name == "shop.v1.Error"));
+        assert!(
+            matches!(found.format, Format::Protobuf { type_name, .. } if type_name == "shop.v1.Error")
+        );
     }
 }

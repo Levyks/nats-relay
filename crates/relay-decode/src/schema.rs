@@ -157,7 +157,14 @@ impl Schemas {
         let mut pool = compiler.descriptor_pool();
         // Error and control types are often Google's, whether a file imports them or
         // not.
-        for name in ["any", "duration", "empty", "struct", "timestamp", "wrappers"] {
+        for name in [
+            "any",
+            "duration",
+            "empty",
+            "struct",
+            "timestamp",
+            "wrappers",
+        ] {
             let name = format!("google/protobuf/{name}.proto");
             if pool.get_file_by_name(&name).is_none() {
                 if let Ok(file) = GoogleFileResolver::new().open_file(&name) {
@@ -370,7 +377,11 @@ message Money { string currency = 1; int64 units = 2; }
 "#;
 
     pub(crate) fn shop() -> Schemas {
-        Schemas::compile([("shop/v1/orders.proto", SHOP), ("shop/v1/money.proto", MONEY)]).unwrap()
+        Schemas::compile([
+            ("shop/v1/orders.proto", SHOP),
+            ("shop/v1/money.proto", MONEY),
+        ])
+        .unwrap()
     }
 
     #[test]
@@ -398,7 +409,10 @@ message Money { string currency = 1; int64 units = 2; }
         let lost = "syntax = \"proto3\";\nimport \"nowhere.proto\";\n";
         let error = Schemas::compile([("c.proto", lost)]).unwrap_err();
         let text = error.to_string();
-        assert!(text.contains("c.proto:2:") && text.contains("nowhere.proto"), "{text}");
+        assert!(
+            text.contains("c.proto:2:") && text.contains("nowhere.proto"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -416,7 +430,10 @@ message Money { string currency = 1; int64 units = 2; }
                 } else {
                     String::new()
                 };
-                (format!("f{i}.proto"), format!("syntax = \"proto3\"; {import}"))
+                (
+                    format!("f{i}.proto"),
+                    format!("syntax = \"proto3\"; {import}"),
+                )
             })
             .collect();
         let files = chain.iter().map(|(a, b)| (a.as_str(), b.as_str()));
@@ -426,8 +443,11 @@ message Money { string currency = 1; int64 units = 2; }
     #[test]
     fn examples_have_every_field_and_end() {
         let schemas = shop();
-        let order: Value = serde_json::from_str(&schemas.example("shop.v1.Order").unwrap()).unwrap();
-        for field in ["orderId", "lines", "total", "placedAt", "extra", "labels", "card"] {
+        let order: Value =
+            serde_json::from_str(&schemas.example("shop.v1.Order").unwrap()).unwrap();
+        for field in [
+            "orderId", "lines", "total", "placedAt", "extra", "labels", "card",
+        ] {
             assert!(order.get(field).is_some(), "{field}");
         }
         assert!(order.get("voucher").is_none(), "one of a oneof");

@@ -18,6 +18,32 @@ const PATIENCE_MS: f64 = 30_000.0;
 const READ_BUDGET: usize = 4 << 20;
 /// The frames of one capture.
 pub const CAPTURE: usize = 1000;
+/// Messages that fit no call yet wait this long. Each subscription keeps the order
+/// of its own messages only, so a reply can be taken before its request.
+const HOLD_MS: f64 = 2000.0;
+const HELD: usize = 1024;
+const HELD_BYTES: usize = 4 << 20;
+
+/// A message kept until its call shows up.
+struct Held {
+    at_ms: f64,
+    subject: String,
+    reply: Option<String>,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Held {
+    fn wire(&self) -> Wire<'_> {
+        Wire {
+            at_ms: self.at_ms,
+            subject: &self.subject,
+            reply: self.reply.as_deref(),
+            headers: &self.headers,
+            body: &self.body,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -134,6 +160,11 @@ pub struct Recorder {
     by_reply: HashMap<String, u64>,
     /// By profile and stream id.
     by_stream: HashMap<(String, String), u64>,
+    /// Messages that fit no call so far, in the order they came.
+    held: VecDeque<Held>,
+    held_bytes: usize,
+    /// Set when a held message may have found its call.
+    opened: bool,
     serial: u64,
     revision: u64,
     bytes: usize,
@@ -186,17 +217,73 @@ impl Recorder {
     }
 
     fn record(&self, serial: u64) -> Option<&Record> {
-        let i = self.calls.binary_search_by_key(&serial, |c| c.serial).ok()?;
+        let i = self
+            .calls
+            .binary_search_by_key(&serial, |c| c.serial)
+            .ok()?;
         self.calls.get(i)
     }
 
     fn record_mut(&mut self, serial: u64) -> Option<&mut Record> {
-        let i = self.calls.binary_search_by_key(&serial, |c| c.serial).ok()?;
+        let i = self
+            .calls
+            .binary_search_by_key(&serial, |c| c.serial)
+            .ok()?;
         self.calls.get_mut(i)
     }
 
-    /// Takes a message. `false` if it belongs to no call.
+    /// Takes a message. `false` if it belongs to no call, at least not yet: it is
+    /// held for a moment in case its call comes on another subscription.
     pub fn push(&mut self, wire: Wire<'_>, schemas: &Schemas, profiles: &[Profile]) -> bool {
+        while self
+            .held
+            .front()
+            .is_some_and(|h| wire.at_ms - h.at_ms > HOLD_MS)
+        {
+            self.release();
+        }
+        if !self.place(wire, schemas, profiles) {
+            self.hold(wire);
+            return false;
+        }
+        // What was held comes before anything that arrives from now on, or its
+        // sequences would seem to have gaps.
+        while std::mem::take(&mut self.opened) && !self.held.is_empty() {
+            for held in std::mem::take(&mut self.held) {
+                if self.place(held.wire(), schemas, profiles) {
+                    self.held_bytes -= held.body.len();
+                } else {
+                    self.held.push_back(held);
+                }
+            }
+        }
+        true
+    }
+
+    fn release(&mut self) {
+        if let Some(old) = self.held.pop_front() {
+            self.held_bytes -= old.body.len();
+        }
+    }
+
+    fn hold(&mut self, wire: Wire<'_>) {
+        if wire.body.len() > DECODE_LIMIT {
+            return;
+        }
+        self.held_bytes += wire.body.len();
+        self.held.push_back(Held {
+            at_ms: wire.at_ms,
+            subject: wire.subject.to_owned(),
+            reply: wire.reply.map(str::to_owned),
+            headers: wire.headers.to_vec(),
+            body: wire.body.to_vec(),
+        });
+        while self.held.len() > HELD || self.held_bytes > HELD_BYTES {
+            self.release();
+        }
+    }
+
+    fn place(&mut self, wire: Wire<'_>, schemas: &Schemas, profiles: &[Profile]) -> bool {
         if let Some(&serial) = self.by_reply.get(wire.subject) {
             let arrival = Arrival {
                 direction: Direction::Down,
@@ -274,7 +361,9 @@ impl Recorder {
             bound: None,
         };
         if let Some(&serial) = id.and_then(|id| self.by_id.get(id))
-            && self.record(serial).is_some_and(|c| c.subject == wire.subject)
+            && self
+                .record(serial)
+                .is_some_and(|c| c.subject == wire.subject)
             && kind.is_some_and(|k| !matches!(k, FrameKind::Request | FrameKind::Open))
         {
             return self.add(serial, wire, arrival(FrameKind::Data), schemas);
@@ -290,6 +379,7 @@ impl Recorder {
             Ok(method) => rules::disagreement(rules, method, wire.headers),
             Err(reason) => Some(reason.clone()),
         };
+        self.opened = true;
         self.by_id.insert(id.clone(), serial);
         if let Some(reply) = wire.reply {
             self.by_reply.insert(reply.to_owned(), serial);
@@ -329,13 +419,19 @@ impl Recorder {
         headers: &[(String, String)],
         schemas: &Schemas,
     ) -> Option<(u64, &'static str)> {
-        if let Some(id) = rules::header(headers, &rules.call_id_header)
-            && let Some(&serial) = self.by_id.get(id)
-        {
-            return Some((serial, "call id header"));
-        }
+        // A frame that says which call it is of waits for that call rather than
+        // being guessed onto another.
         let stream = rules::token(tokens, "stream");
         let key = stream.map(|s| (profile.to_owned(), s.to_owned()));
+        if let Some(id) = rules::header(headers, &rules.call_id_header).filter(|id| !id.is_empty())
+        {
+            let &serial = self.by_id.get(id)?;
+            if let Some(key) = key.filter(|key| !self.by_stream.contains_key(key)) {
+                self.record_mut(serial)?.stream = Some(key.1.clone());
+                self.by_stream.insert(key, serial);
+            }
+            return Some((serial, "call id header"));
+        }
         if let Some(&serial) = key.as_ref().and_then(|key| self.by_stream.get(key)) {
             return Some((serial, "stream token"));
         }
@@ -349,8 +445,7 @@ impl Recorder {
             .filter(|c| c.streams())
             .filter(|c| {
                 tokens.iter().all(|(name, value)| {
-                    name == "method"
-                        || rules::token(&c.tokens, name).is_none_or(|own| own == value)
+                    name == "method" || rules::token(&c.tokens, name).is_none_or(|own| own == value)
                 })
             })
             .collect();
@@ -430,8 +525,12 @@ impl Recorder {
                 call.end = Some(Outcome::Ok);
             }
         }
+        // A stream can be named by what opens or acknowledges it.
+        let opens = matches!(kind, FrameKind::Open | FrameKind::Ack | FrameKind::Reply);
+        // One that was held may be a little older than its call.
+        let at_ms = wire.at_ms.max(call.at_ms);
         call.total = call.total.saturating_add(1);
-        call.last_ms = call.last_ms.max(wire.at_ms);
+        call.last_ms = call.last_ms.max(at_ms);
         call.revision = revision;
         let mut added = 0;
         if call.frames.len() < limits.frames {
@@ -440,7 +539,7 @@ impl Recorder {
             added = body.len() + wire.subject.len() + headers + size_of::<Raw>();
             call.bytes += added;
             call.frames.push(Raw {
-                at_ms: wire.at_ms,
+                at_ms,
                 direction: arrival.direction,
                 kind,
                 subject: wire.subject.to_owned(),
@@ -454,6 +553,7 @@ impl Recorder {
                 bound: arrival.bound,
             });
         }
+        self.opened |= opens;
         self.bytes += added;
         self.forget_oldest();
         true
@@ -623,8 +723,7 @@ fn error_message(schemas: &Schemas, error_type: &str, body: &[u8]) -> String {
         name: error_type,
         batch: None,
     };
-    let Reading::Protobuf { messages, .. } =
-        payload::read(schemas, body, &expect, Vec::new()).read
+    let Reading::Protobuf { messages, .. } = payload::read(schemas, body, &expect, Vec::new()).read
     else {
         return String::new();
     };
@@ -772,7 +871,12 @@ mod tests {
         let mut bench = Bench::new();
         let order = bench.body("shop.v1.Order", r#"{"orderId":"o-7"}"#);
         // A zero-byte request is a request with nothing set.
-        assert!(bench.send("rpc.Orders.web.Get", Some("_INBOX.a.1"), &[("Rpc-Id", "c1")], b""));
+        assert!(bench.send(
+            "rpc.Orders.web.Get",
+            Some("_INBOX.a.1"),
+            &[("Rpc-Id", "c1")],
+            b""
+        ));
         assert_eq!(bench.only().outcome, Outcome::Running);
         assert!(bench.send("_INBOX.a.1", None, &[("Rpc-Status", "0")], &order));
         let call = bench.only();
@@ -785,7 +889,10 @@ mod tests {
         assert_eq!(message(&frames[0]), "{}");
         assert_eq!(frames[1].kind, FrameKind::Reply);
         assert!(message(&frames[1]).contains("o-7"));
-        assert!(!bench.send("_INBOX.other", None, &[], b""), "nobody's reply");
+        assert!(
+            !bench.send("_INBOX.other", None, &[], b""),
+            "nobody's reply"
+        );
     }
 
     #[test]
@@ -802,7 +909,9 @@ mod tests {
             }
         );
         let payload = &bench.frames()[1].payload;
-        assert!(matches!(&payload.read, Reading::Protobuf { type_name, .. } if type_name == "shop.v1.Error"));
+        assert!(
+            matches!(&payload.read, Reading::Protobuf { type_name, .. } if type_name == "shop.v1.Error")
+        );
     }
 
     #[test]
@@ -811,7 +920,11 @@ mod tests {
         let header = [("Rpc-Method", "shop.v1.Orders/Watch")];
         bench.send("rpc.Orders.web.Get", Some("_INBOX.a.1"), &header, b"");
         let steps = &bench.frames()[0].payload.steps;
-        assert!(steps.iter().any(|s| s.what == "problem" && s.result.contains("Watch")));
+        assert!(
+            steps
+                .iter()
+                .any(|s| s.what == "problem" && s.result.contains("Watch"))
+        );
     }
 
     #[test]
@@ -823,14 +936,23 @@ mod tests {
         bench.calls.sweep(bench.now + 31_000.0);
         assert_eq!(bench.only().outcome, Outcome::NoReply);
         bench.send("_INBOX.a.1", None, &[], b"");
-        assert_eq!(bench.only().outcome, Outcome::Ok, "a late reply still counts");
+        assert_eq!(
+            bench.only().outcome,
+            Outcome::Ok,
+            "a late reply still counts"
+        );
     }
 
     /// Open, ack, then data on the up and down subjects of stream `s9`.
     fn open_stream(bench: &mut Bench) {
         let window = bench.body("shop.v1.Window", r#"{"receiveWindow":8}"#);
         let headers = [("Rpc-Frame", "open")];
-        assert!(bench.send("rpc.Orders.web.Watch", Some("_INBOX.a.1"), &headers, &window));
+        assert!(bench.send(
+            "rpc.Orders.web.Watch",
+            Some("_INBOX.a.1"),
+            &headers,
+            &window
+        ));
         assert!(bench.send("_INBOX.a.1", None, &[("Rpc-Frame", "ack")], &window));
     }
 
@@ -852,12 +974,19 @@ mod tests {
         let three = [("Rpc-Frame", "data"), ("Rpc-Seq", "2"), ("Rpc-Count", "3")];
         assert!(bench.send(down, None, &three, &batch));
         assert!(bench.send(down, None, &data("5"), &item));
-        assert_eq!(bench.only().outcome, Outcome::Running, "2 to 4 were the batch");
+        assert_eq!(
+            bench.only().outcome,
+            Outcome::Running,
+            "2 to 4 were the batch"
+        );
         assert!(bench.send(down, None, &data("8"), &item));
         assert!(bench.send(up, None, &data("2"), &item));
         assert_eq!(bench.only().outcome, Outcome::Gap);
         let frames = bench.frames();
-        let lost: Vec<_> = frames.iter().filter_map(|f| Some((f.expected?, f.seq?))).collect();
+        let lost: Vec<_> = frames
+            .iter()
+            .filter_map(|f| Some((f.expected?, f.seq?)))
+            .collect();
         assert_eq!(lost, [(6, 8)]);
         let Reading::Protobuf { messages, .. } = &frames[4].payload.read else {
             panic!()
@@ -866,7 +995,12 @@ mod tests {
         assert_eq!(frames[0].kind, FrameKind::Open);
         assert_eq!(frames[1].kind, FrameKind::Ack);
         assert!(frames[2].payload.steps.iter().any(|s| s.what == "stream"));
-        bench.send(down, None, &[("Rpc-Frame", "control"), ("Rpc-Status", "0")], b"");
+        bench.send(
+            down,
+            None,
+            &[("Rpc-Frame", "control"), ("Rpc-Status", "0")],
+            b"",
+        );
         assert_eq!(bench.only().outcome, Outcome::Gap, "a gap stays a gap");
     }
 
@@ -929,7 +1063,14 @@ mod tests {
         let calls = bench.calls.list("", 10);
         assert_eq!(calls.len(), 3);
         assert_eq!(calls[0].frames, 4);
-        assert_eq!(bench.calls.frames(&calls[0].id, &bench.schemas).unwrap().len(), 2);
+        assert_eq!(
+            bench
+                .calls
+                .frames(&calls[0].id, &bench.schemas)
+                .unwrap()
+                .len(),
+            2
+        );
         assert!(!bench.send("_INBOX.a.0", None, &[], b""));
         for _ in 0..3 {
             bench.send("rpc.Orders.web.Get", None, &[], &vec![0; 600_000]);
@@ -952,15 +1093,67 @@ mod tests {
             frame(0.0, "rpc.Orders.web.Get", Some("_INBOX.a.1")),
             frame(4.0, "_INBOX.a.1", None),
         ];
-        let id = bench.calls.import(&good, 50.0, &schemas, &profiles).unwrap();
-        let again = bench.calls.import(&good, 50.0, &schemas, &profiles).unwrap();
+        let id = bench
+            .calls
+            .import(&good, 50.0, &schemas, &profiles)
+            .unwrap();
+        let again = bench
+            .calls
+            .import(&good, 50.0, &schemas, &profiles)
+            .unwrap();
         assert_ne!(id, again);
         assert_eq!(bench.calls.get(&id).unwrap().duration_ms, Some(4.0));
         let stray = [good[0].clone(), frame(1.0, "elsewhere", None)];
-        let error = bench.calls.import(&stray, 0.0, &schemas, &profiles).unwrap_err();
+        let error = bench
+            .calls
+            .import(&stray, 0.0, &schemas, &profiles)
+            .unwrap_err();
         assert!(error.starts_with("Frame 2:"), "{error}");
         let back = [good[0].clone(), frame(-1.0, "_INBOX.a.1", None)];
         assert!(bench.calls.import(&back, 0.0, &schemas, &profiles).is_err());
         assert!(bench.calls.import(&[], 0.0, &schemas, &profiles).is_err());
+    }
+
+    #[test]
+    fn what_comes_ahead_of_its_call_waits_for_it() {
+        let mut bench = Bench::new();
+        let item = bench.body("shop.v1.Item", r#"{"data":"x"}"#);
+        let data = |seq| [("Rpc-Frame", "data"), ("Rpc-Seq", seq)];
+        // Taken from their subscriptions before the request that explains them.
+        assert!(!bench.send("_INBOX.web.str.s9", None, &data("1"), &item));
+        assert!(!bench.send("_INBOX.a.1", None, &[("Rpc-Frame", "ack")], b""));
+        let open = [("Rpc-Frame", "open")];
+        assert!(bench.send("rpc.Orders.web.Watch", Some("_INBOX.a.1"), &open, b""));
+        assert!(bench.send("_INBOX.web.str.s9", None, &data("2"), &item));
+        let call = bench.only();
+        assert_eq!((call.frames, call.outcome), (4, Outcome::Running));
+        let frames = bench.frames();
+        assert!(
+            frames
+                .iter()
+                .all(|f| f.after_ms >= 0.0 && f.expected.is_none())
+        );
+        // A reply does not wait for ever.
+        assert!(!bench.send("_INBOX.a.2", None, &[], b""));
+        bench.now += 3000.0;
+        bench.send("rpc.Orders.web.Get", Some("_INBOX.a.2"), &[], b"");
+        assert_eq!(bench.calls.list("", 1)[0].frames, 1);
+    }
+
+    #[test]
+    fn a_frame_of_a_call_not_seen_yet_is_not_given_to_another() {
+        let mut bench = Bench::new();
+        let open = [("Rpc-Frame", "open"), ("Rpc-Id", "one")];
+        bench.send("rpc.Orders.web.Watch", Some("_INBOX.a.1"), &open, b"");
+        // Ahead of the call it names, while another stream is open.
+        assert!(!bench.send("_INBOX.web.str.s2", None, &[("Rpc-Id", "two")], b""));
+        let open = [("Rpc-Frame", "open"), ("Rpc-Id", "two")];
+        bench.send("rpc.Orders.web.Watch", Some("_INBOX.a.2"), &open, b"");
+        let calls = bench.calls.list("", 10);
+        assert_eq!((calls[0].frames, calls[1].frames), (2, 1));
+        assert!(
+            bench.send("_INBOX.web.str.s2", None, &[], b""),
+            "the stream is known"
+        );
     }
 }

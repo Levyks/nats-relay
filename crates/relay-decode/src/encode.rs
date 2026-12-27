@@ -78,7 +78,10 @@ mod tests {
         let wrong = error(r#"{"lines":[{"sku":"a"},{"quantity":"many"}]}"#);
         assert!(wrong.starts_with("Field lines[1].quantity:"), "{wrong}");
         let unknown = error(r#"{"total":{"cents":1}}"#);
-        assert!(unknown.contains("total") && unknown.contains("cents"), "{unknown}");
+        assert!(
+            unknown.contains("total") && unknown.contains("cents"),
+            "{unknown}"
+        );
         assert!(error("{} x").contains("trailing"));
         assert!(to_protobuf(&shop(), "shop.v1.Nothing", "{}").is_err());
     }
@@ -95,11 +98,20 @@ mod tests {
         };
         let bytes = |d: Draft| draft(&schemas, &all, &d);
         let auto = |subject, body| bytes(make(subject, body, Encoding::Auto)).unwrap();
-        assert_eq!(auto("rpc.Orders.web.Get", r#"{"orderId":"a"}"#), [0x0a, 1, b'a']);
+        assert_eq!(
+            auto("rpc.Orders.web.Get", r#"{"orderId":"a"}"#),
+            [0x0a, 1, b'a']
+        );
         assert_eq!(auto("rpc.Orders.web.Get", "not json"), b"not json");
         assert_eq!(auto("elsewhere", "{}"), b"{}");
-        assert_eq!(bytes(make("x", "0a 01 61", Encoding::Hex)).unwrap(), [0x0a, 1, b'a']);
+        assert_eq!(
+            bytes(make("x", "0a 01 61", Encoding::Hex)).unwrap(),
+            [0x0a, 1, b'a']
+        );
         assert!(bytes(make("x", "0a0", Encoding::Hex)).is_err());
-        assert_eq!(bytes(make("x", "CgFh", Encoding::Base64)).unwrap(), [0x0a, 1, b'a']);
+        assert_eq!(
+            bytes(make("x", "CgFh", Encoding::Base64)).unwrap(),
+            [0x0a, 1, b'a']
+        );
     }
 }

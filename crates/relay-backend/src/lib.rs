@@ -5,10 +5,15 @@
 //! Each area answers its questions in a file of `ops`.
 
 mod audit;
+// The message areas use these two.
+#[allow(dead_code)]
+mod encode;
 mod gate;
 mod hub;
 mod live;
 mod ops;
+#[allow(dead_code)]
+mod read;
 pub mod schema;
 mod store;
 mod vault;
@@ -41,6 +46,7 @@ pub struct Inner {
     pub(crate) store: Store,
     pub(crate) vault: Vault,
     pub(crate) hub: Hub,
+    pub(crate) decode: ops::decode::State,
     pub(crate) data_dir: PathBuf,
 }
 
@@ -69,6 +75,7 @@ impl Backend {
             store,
             vault,
             hub: Hub::default(),
+            decode: Default::default(),
             data_dir: config.data_dir,
         })))
     }

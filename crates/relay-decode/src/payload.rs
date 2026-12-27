@@ -250,7 +250,10 @@ fn typed(
                     1 => String::new(),
                     _ => format!("message {}: ", messages.len() + 1),
                 };
-                return failed(Some(name), format!("{which}these bytes are not a {name} ({error})."));
+                return failed(
+                    Some(name),
+                    format!("{which}these bytes are not a {name} ({error})."),
+                );
             }
         };
         writer.out.clear();
@@ -591,9 +594,16 @@ mod tests {
 
     #[test]
     fn protobuf_reads_with_proper_names() {
-        let body = order(r#"{"orderId":"o-1","version":"9007199254740993","placedAt":"2020-01-02T03:04:05Z","labels":{"b":"2","a":"1"},"status":"STATUS_PAID"}"#);
+        let body = order(
+            r#"{"orderId":"o-1","version":"9007199254740993","placedAt":"2020-01-02T03:04:05Z","labels":{"b":"2","a":"1"},"status":"STATUS_PAID"}"#,
+        );
         let payload = read_message(&shop(), &[profile()], "orders.new", &[], &body);
-        let Reading::Protobuf { type_name, messages, unknown_fields } = &payload.read else {
+        let Reading::Protobuf {
+            type_name,
+            messages,
+            unknown_fields,
+        } = &payload.read
+        else {
             panic!("{payload:?}")
         };
         assert_eq!(type_name, "shop.v1.Order");
@@ -618,23 +628,39 @@ mod tests {
         let mut body = order(r#"{"orderId":"o-1"}"#);
         body.extend([0xf8, 0x06, 0x01]);
         let payload = read_message(&shop(), &[profile()], "orders.new", &[], &body);
-        assert!(matches!(payload.read, Reading::Protobuf { unknown_fields: true, .. }));
+        assert!(matches!(
+            payload.read,
+            Reading::Protobuf {
+                unknown_fields: true,
+                ..
+            }
+        ));
         let payload = read_message(&shop(), &[profile()], "orders.new", &[], &[0xff; 5]);
-        assert!(matches!(payload.read, Reading::Failed { .. }), "{payload:?}");
+        assert!(
+            matches!(payload.read, Reading::Failed { .. }),
+            "{payload:?}"
+        );
         assert_eq!(payload.bytes.0.len(), 5);
     }
 
     #[test]
     fn any_is_opened_when_the_type_is_known() {
         let schemas = shop();
-        let known = order(r#"{"extra":{"@type":"type.googleapis.com/shop.v1.Money","currency":"EUR"}}"#);
+        let known =
+            order(r#"{"extra":{"@type":"type.googleapis.com/shop.v1.Money","currency":"EUR"}}"#);
         let payload = read_message(&schemas, &[profile()], "orders.a", &[], &known);
-        assert!(text(&payload).contains("\"currency\": \"EUR\""), "{payload:?}");
+        assert!(
+            text(&payload).contains("\"currency\": \"EUR\""),
+            "{payload:?}"
+        );
         // An Any of a type that no schema has: field 6 holds url and value.
         let inner = [&[0x0a, 7][..], b"x/y.z.Q", &[0x12, 1, 9]].concat();
         let body = [&[0x32, inner.len() as u8][..], &inner].concat();
         let payload = read_message(&schemas, &[profile()], "orders.a", &[], &body);
-        assert!(text(&payload).contains("y.z.Q") && text(&payload).contains("CQ=="), "{payload:?}");
+        assert!(
+            text(&payload).contains("y.z.Q") && text(&payload).contains("CQ=="),
+            "{payload:?}"
+        );
     }
 
     #[test]
@@ -644,7 +670,10 @@ mod tests {
         let le = [1, 0, 0, 0, b'a', 0, 0, 0, 0];
         assert_eq!(unpack(&le, 2, Prefix::U32Le).unwrap(), [&b"a"[..], b""]);
         let error = unpack(&two, 2, Prefix::U32Be).unwrap_err();
-        assert!(error.contains("4-byte big endian") && error.contains("does not fit"), "{error}");
+        assert!(
+            error.contains("4-byte big endian") && error.contains("does not fit"),
+            "{error}"
+        );
         assert!(unpack(&two, 3, Prefix::Varint).is_err());
         assert!(unpack(&two, 0, Prefix::Varint).is_err());
         assert!(unpack(&two, u32::MAX, Prefix::Varint).is_err());
@@ -662,7 +691,9 @@ mod tests {
     fn arbitrary_bytes_never_panic() {
         let schemas = shop();
         let all = [profile()];
-        let good = order(r#"{"orderId":"o","lines":[{"sku":"a","quantity":2}],"total":{"units":"4"},"extra":{"@type":"t/shop.v1.Node","name":"n"},"labels":{"k":"v"}}"#);
+        let good = order(
+            r#"{"orderId":"o","lines":[{"sku":"a","quantity":2}],"total":{"units":"4"},"extra":{"@type":"t/shop.v1.Node","name":"n"},"labels":{"k":"v"}}"#,
+        );
         let mut seed = 0x9e37_79b9_7f4a_7c15;
         for round in 0..6000 {
             let mut body: Vec<u8> = if round % 2 == 0 {
@@ -689,7 +720,10 @@ mod tests {
     #[test]
     fn depth_count_and_size_are_limited() {
         let schemas = shop();
-        let node = Expect::Type { name: "shop.v1.Node", batch: None };
+        let node = Expect::Type {
+            name: "shop.v1.Node",
+            batch: None,
+        };
         // Node.next within Node.next, far beyond what anyone nests.
         let mut deep = Vec::new();
         for _ in 0..2000 {
@@ -698,12 +732,17 @@ mod tests {
             outer.extend(deep);
             deep = outer;
         }
-        assert!(matches!(read(&schemas, &deep, &node, Vec::new()).read, Reading::Failed { .. }));
+        assert!(matches!(
+            read(&schemas, &deep, &node, Vec::new()).read,
+            Reading::Failed { .. }
+        ));
         // Half a million empty children.
         let wide = [0x0a, 0x00].repeat(500_000);
         let payload = read(&schemas, &wide, &node, Vec::new());
         assert!(payload.is_cut());
-        let Reading::Protobuf { messages, .. } = &payload.read else { panic!() };
+        let Reading::Protobuf { messages, .. } = &payload.read else {
+            panic!()
+        };
         assert!(messages[0].len() < 2 * TEXT);
         assert!(payload.steps.iter().any(|s| s.what == "cut"));
         // Any within Any, each a new message to the decoder.
@@ -717,7 +756,10 @@ mod tests {
             outer.extend(any);
             any = outer;
         }
-        let expect = Expect::Type { name: "google.protobuf.Any", batch: None };
+        let expect = Expect::Type {
+            name: "google.protobuf.Any",
+            batch: None,
+        };
         read(&schemas, &any, &expect, Vec::new());
         let long = "é".repeat(Payload::SHOWN);
         let payload = read(&schemas, long.as_bytes(), &Expect::Guess, Vec::new());
