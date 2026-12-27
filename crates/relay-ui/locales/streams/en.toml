@@ -1,12 +1,7 @@
 [common]
-loading = "Loading…"
-failed = "Could not load"
-retry = "Try again"
-stale = "Could not refresh. What you see may be old."
 gone = "It was deleted, or it never existed."
 never = "never"
 ago = "{time} ago"
-cancel = "Cancel"
 copy = "Copy"
 copied = "Copied"
 none = "none"

@@ -38,3 +38,5 @@ nkeys = "0.4"
 rcgen = "0.13"
 relay-backend = { path = ".", features = ["testing"] }
 tempfile = "3"
+# The tests ask the monitoring of a real server over plain HTTP.
+tokio = { workspace = true, features = ["io-util", "net"] }

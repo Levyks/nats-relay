@@ -5,7 +5,6 @@
 //! Each area answers its questions in a file of `ops`.
 
 mod audit;
-// The message areas use these two.
 mod encode;
 mod gate;
 mod hub;
@@ -48,7 +47,7 @@ pub struct Inner {
     pub(crate) hub: Hub,
     pub(crate) monitors: ops::monitor::Monitors,
     pub(crate) decode: ops::decode::State,
-    pub(crate) data_dir: PathBuf,
+    pub(crate) watches: ops::messages::Watches,
     /// Bounds the password hashes at work.
     pub(crate) hashing: Arc<tokio::sync::Semaphore>,
     #[cfg(feature = "testing")]
@@ -82,7 +81,7 @@ impl Backend {
             hub: Hub::default(),
             monitors: Default::default(),
             decode: Default::default(),
-            data_dir: config.data_dir,
+            watches: Default::default(),
             hashing: Arc::new(tokio::sync::Semaphore::new(password::AT_ONCE)),
             #[cfg(feature = "testing")]
             idle: Default::default(),
@@ -137,4 +136,18 @@ pub(crate) fn now() -> relay_api::Time {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
     relay_api::Time(since.as_millis() as i64)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A backend of its own, with an empty database.
+    pub(crate) async fn backend() -> (Backend, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().to_owned();
+        let key = Some([1; 32]);
+        let backend = Backend::open(Config { data_dir, key }).await.unwrap();
+        (backend, dir)
+    }
 }

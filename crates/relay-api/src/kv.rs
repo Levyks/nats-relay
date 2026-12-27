@@ -103,4 +103,14 @@ crate::op::ops! {
     KeyDelete { cluster: ClusterId, bucket: String, key: String, expect: Expect } -> (), Publish;
     /// Older revisions go as well.
     KeyPurge { cluster: ClusterId, bucket: String, key: String, expect: Expect } -> (), Manage;
+    /// Writes the value of a kept revision again, all of it, as a new revision.
+    KeyRestore {
+        cluster: ClusterId,
+        bucket: String,
+        key: String,
+        revision: u64,
+        expect: Expect,
+    } -> u64, Publish;
+    /// The whole value of a revision, for a download.
+    KeyBody { cluster: ClusterId, bucket: String, key: String, revision: u64 } -> Blob, View;
 }

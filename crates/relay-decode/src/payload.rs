@@ -528,9 +528,21 @@ fn key_text(key: &MapKey) -> String {
 pub fn preview(payload: &Payload) -> (String, String) {
     const LINE: usize = 160;
     let line = |text: &str| -> String {
-        let parts = text.lines().map(str::trim);
+        // Lines become one, with a space between words but not inside brackets.
+        let mut parts = String::new();
+        for part in text.lines().map(str::trim).filter(|part| !part.is_empty()) {
+            let tight =
+                parts.is_empty() || parts.ends_with(['{', '[']) || part.starts_with(['}', ']']);
+            if !tight {
+                parts.push(' ');
+            }
+            parts.push_str(part);
+            if parts.len() > 4 * LINE {
+                break;
+            }
+        }
         let mut out = String::new();
-        for c in parts.flat_map(str::chars) {
+        for c in parts.chars() {
             if out.len() >= LINE {
                 out.push('…');
                 break;
@@ -569,6 +581,26 @@ pub fn preview(payload: &Payload) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_preview_joins_lines_without_gluing_words() {
+        let line = |body: &str| {
+            preview(&read(
+                &Schemas::default(),
+                body.as_bytes(),
+                &Expect::Guess,
+                Vec::new(),
+            ))
+            .0
+        };
+        assert_eq!(line("hello\n  world\n\nagain"), "hello world again");
+        assert_eq!(
+            line("{\"n\": 1, \"list\": [1, 2]}"),
+            "{\"n\": 1, \"list\": [1, 2]}"
+        );
+        assert!(line(&"word ".repeat(200)).ends_with('…'));
+    }
+
     use crate::encode::to_protobuf;
     use crate::rules::tests::profile;
     use crate::schema::tests::shop;

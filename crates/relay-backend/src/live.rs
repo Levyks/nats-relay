@@ -41,6 +41,12 @@ pub struct Tap {
 }
 
 impl Tap {
+    /// Counts what an area had to leave out before it got here. It is told with the
+    /// next event that is read, and unlike an event it cannot itself be lost.
+    pub fn left_out(&self, count: u64) {
+        self.dropped.fetch_add(count, Ordering::Relaxed);
+    }
+
     /// Never waits: what does not fit is counted. `false` when nobody listens any more.
     pub fn send(&self, event: LiveEvent) -> bool {
         match self.events.try_send(event) {
@@ -96,7 +102,7 @@ async fn run(backend: &Backend, who: &Caller, what: Listen, tap: Tap) -> Result<
     }
     match what {
         Listen::Messages { cluster, subjects } => {
-            ops::messages::listen(backend, cluster, subjects, tap).await
+            ops::messages::listen(backend, who, cluster, subjects, tap).await
         }
         Listen::Keys {
             cluster,

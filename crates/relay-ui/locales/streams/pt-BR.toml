@@ -1,12 +1,7 @@
 [common]
-loading = "Carregando…"
-failed = "Não foi possível carregar"
-retry = "Tentar de novo"
-stale = "Não foi possível atualizar. O que você vê pode estar antigo."
 gone = "Foi excluído, ou nunca existiu."
 never = "nunca"
 ago = "há {time}"
-cancel = "Cancelar"
 copy = "Copiar"
 copied = "Copiado"
 none = "nenhum"

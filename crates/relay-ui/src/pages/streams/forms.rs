@@ -1,6 +1,6 @@
 //! Creating and changing a stream, with what changes shown before it is saved.
 
-use super::common::{count, failure};
+use super::common::{cancel_word, count, failure};
 use super::translations;
 use crate::Relay;
 use relay_api::ClusterId;
@@ -351,7 +351,7 @@ pub(crate) fn editor(
             scroll_viewer(fields.view(create)).height(400.0),
             show(create, failure(save)),
             dialog_buttons((
-                button(translations().common.cancel).on_click(move || open.set(false)),
+                button(cancel_word()).on_click(move || open.set(false)),
                 button(if create { t.create } else { t.review })
                     .primary()
                     .busy(move || save.busy())
