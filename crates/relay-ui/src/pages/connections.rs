@@ -185,6 +185,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId, server: Option<String>) -> 
                 move || text(t.title).title(),
                 move || button(t.refresh).on_click(move || data.refresh()),
             ),
+            parts::scope_note(relay, cluster),
             filters,
             show(
                 move || data.error().is_some(),

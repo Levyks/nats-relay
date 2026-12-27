@@ -22,6 +22,9 @@ pub(crate) struct Scan {
     /// As the servers count them, of which `rows` may be only a part.
     pub total: u64,
     pub missing: Vec<(String, String)>,
+    /// A server sent connections of another account than the one asked for, so
+    /// `total` counts them too. They are not in `rows`.
+    pub foreign: bool,
 }
 
 /// Reads page after page from every server, until each gave `depth` rows or there
@@ -51,8 +54,15 @@ pub(crate) async fn scan(
             let total = parse::number(value, "total");
             totals.insert(id.clone(), total);
             more |= total > (offset + rows.len()) as u64 && !rows.is_empty();
-            let rows = rows.iter().map(|row| parse::connection(row, (id, name)));
-            out.rows.extend(rows);
+            for row in rows {
+                let row = parse::connection(row, (id, name));
+                // Asked of NATS, and checked here too.
+                if options.account.as_ref().is_some_and(|a| *a != row.account) {
+                    out.foreign = true;
+                } else {
+                    out.rows.push(row);
+                }
+            }
         }
         offset += options.limit as usize;
         if !more || offset >= depth || out.rows.len() >= budget {
@@ -134,6 +144,8 @@ fn server_order(by: ConnectionOrder) -> Option<&'static str> {
 pub(crate) struct Query<'a> {
     pub search: &'a str,
     pub server: Option<&'a str>,
+    /// Narrows everything to this account.
+    pub account: Option<&'a str>,
     pub closed: bool,
     pub order: ConnectionOrder,
     pub offset: u64,
@@ -154,6 +166,7 @@ pub(crate) async fn page(
         subjects,
         auth: true,
         closed: query.closed,
+        account: query.account.map(str::to_owned),
         ..Ask::default()
     };
     let sorted = match sort {
@@ -161,7 +174,8 @@ pub(crate) async fn page(
         Some(sort) => {
             let options = options(Some(sort), false);
             match scan(nats, options, query.server, names, depth, SCAN).await {
-                Ok(scan) => Some(scan),
+                // Where the server did not filter, its order holds others too.
+                Ok(scan) => (!scan.foreign).then_some(scan),
                 // An older server does not know every order.
                 Err(ApiError::Unavailable(error)) if error.contains("sort") => None,
                 Err(error) => return Err(error),
@@ -183,7 +197,11 @@ pub(crate) async fn page(
         (scan.total, 0)
     } else {
         let unseen = scan.total.saturating_sub(read);
-        let total = if searching { matched } else { scan.total };
+        let total = if searching || scan.foreign {
+            matched
+        } else {
+            scan.total
+        };
         (total, unseen)
     };
     Ok((

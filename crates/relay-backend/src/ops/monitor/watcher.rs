@@ -4,6 +4,7 @@
 
 use super::problems::{self, Backlogs, Input, Ledger, Slow};
 use super::rates::{History, Meter};
+use super::scope::Scope;
 use super::sources::{Answers, Ask, Endpoint, ask};
 use super::{events, js, parse};
 use crate::hub::Nats;
@@ -38,6 +39,20 @@ struct Known {
     seen: Instant,
 }
 
+/// An event, and whose connection it is about, which the contract does not say.
+#[derive(Debug, Clone)]
+pub(crate) struct Kept {
+    pub account: Option<String>,
+    pub event: Event,
+}
+
+impl Kept {
+    /// What `scope` lets through: all that is about no connection, and its own.
+    pub fn seen_by(&self, scope: &Scope) -> bool {
+        self.account.as_ref().is_none_or(|a| scope.sees(a))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     pub servers: Vec<Server>,
@@ -55,7 +70,7 @@ pub(crate) struct State {
     listing_runs: bool,
     backlogs: Backlogs,
     pub ledger: Ledger,
-    ring: VecDeque<Event>,
+    ring: VecDeque<Kept>,
     next_event: u64,
     lost: bool,
 }
@@ -78,17 +93,17 @@ impl State {
         self.ledger.problems().to_vec()
     }
 
-    /// Newest first, older than `before`.
-    pub fn events(&self, before: Option<u64>, limit: usize) -> Vec<Event> {
-        let all = self.ring.iter().rev();
-        let older = all.filter(|e| before.is_none_or(|b| e.id < b));
-        older.take(limit).cloned().collect()
+    /// Newest first, older than `before`, those `scope` lets through.
+    pub fn events(&self, before: Option<u64>, limit: usize, scope: &Scope) -> Vec<Event> {
+        let all = self.ring.iter().rev().filter(|k| k.seen_by(scope));
+        let older = all.filter(|k| before.is_none_or(|b| k.event.id < b));
+        older.take(limit).map(|k| k.event.clone()).collect()
     }
 
-    /// Forgets what was known of the connection before its settings changed.
+    /// Forgets what was known of the connection before its settings changed. The
+    /// events too: they may be of what is now another account.
     fn restart(&mut self) {
         *self = State {
-            ring: std::mem::take(&mut self.ring),
             next_event: self.next_event,
             ..State::default()
         };
@@ -100,7 +115,7 @@ pub(crate) struct Watch {
     /// Counts the rounds that are done.
     rounds: watch::Sender<u64>,
     pub rates: broadcast::Sender<Sample>,
-    pub events: broadcast::Sender<Event>,
+    pub events: broadcast::Sender<Kept>,
     asked: Mutex<Instant>,
 }
 
@@ -132,8 +147,9 @@ impl Watch {
         kind: &str,
         summary: String,
         json: Option<String>,
+        account: Option<String>,
     ) {
-        let event = {
+        let kept = {
             let mut state = self.state();
             state.next_event += 1;
             let event = Event {
@@ -148,10 +164,11 @@ impl Watch {
             if state.ring.len() == EVENTS {
                 state.ring.pop_front();
             }
-            state.ring.push_back(event.clone());
-            event
+            let kept = Kept { account, event };
+            state.ring.push_back(kept.clone());
+            kept
         };
-        let _ = self.events.send(event);
+        let _ = self.events.send(kept);
     }
 }
 
@@ -246,7 +263,14 @@ fn connection(watch: &Watch, lost: bool) {
             "Relay is connected to the cluster again.",
         )
     };
-    watch.push(severity, Subject::Cluster, kind, summary.to_owned(), None);
+    watch.push(
+        severity,
+        Subject::Cluster,
+        kind,
+        summary.to_owned(),
+        None,
+        None,
+    );
 }
 
 /// There is no connection at all.
@@ -497,15 +521,17 @@ fn words(problem: &Problem) -> String {
 }
 
 fn tell(watch: &Watch, (began, ended): (Vec<Problem>, Vec<Problem>)) {
+    // The problem goes along, so that a screen can say it in its own language.
+    let json = |problem: &Problem| serde_json::to_string(problem).ok();
     for problem in began {
         let summary = format!("{}.", words(&problem));
-        let kind = "relay.problem.began";
-        watch.push(problem.severity, problem.about, kind, summary, None);
+        let (kind, json) = ("relay.problem.began", json(&problem));
+        watch.push(problem.severity, problem.about, kind, summary, json, None);
     }
     for problem in ended {
         let summary = format!("No longer: {}.", words(&problem));
-        let kind = "relay.problem.ended";
-        watch.push(Severity::Info, problem.about, kind, summary, None);
+        let (kind, json) = ("relay.problem.ended", json(&problem));
+        watch.push(Severity::Info, problem.about, kind, summary, json, None);
     }
 }
 
@@ -537,7 +563,15 @@ async fn listen(nats: Arc<Nats>, watch: Weak<Watch>) {
         if let Some(told) = events::tell(&message.subject, &value) {
             let json = (message.payload.len() <= events::JSON)
                 .then(|| String::from_utf8_lossy(&message.payload).into_owned());
-            watch.push(told.severity, told.about, &told.kind, told.summary, json);
+            let (kind, account) = (told.kind, told.account);
+            watch.push(
+                told.severity,
+                told.about,
+                &kind,
+                told.summary,
+                json,
+                account,
+            );
         }
     }
 }
@@ -549,6 +583,27 @@ mod tests {
 
     fn server(name: &str) -> Server {
         parse::server(&json!({"server_id": format!("ID{name}"), "server_name": name}))
+    }
+
+    #[test]
+    fn connection_events_of_other_accounts_are_left_out() {
+        let watch = Watch::new();
+        for account in [None, Some("APP"), Some("OTHER"), Some("")] {
+            let text = account.map_or("cluster", |a| a).to_owned();
+            let account = account.map(str::to_owned);
+            watch.push(Severity::Info, Subject::Cluster, "x", text, None, account);
+        }
+        let told = |scope: &Scope, limit| {
+            let events = watch.state().events(None, limit, scope);
+            events.into_iter().map(|e| e.summary).collect::<Vec<_>>()
+        };
+        let own = Scope::Only("APP".into());
+        assert_eq!(told(&own, 10), ["APP", "cluster"]);
+        // The limit counts what is seen, not what is kept.
+        assert_eq!(told(&own, 2).len(), 2);
+        assert_eq!(told(&Scope::All, 10).len(), 4);
+        watch.state().restart();
+        assert!(told(&Scope::All, 10).is_empty());
     }
 
     #[test]

@@ -34,3 +34,6 @@ utc = "{time} UTC"
 
 [unit]
 per_second = "{value}/s"
+
+[scope]
+only = "Só as conexões da conta {account} são exibidas."

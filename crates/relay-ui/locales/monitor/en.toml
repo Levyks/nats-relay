@@ -34,3 +34,6 @@ utc = "{time} UTC"
 
 [unit]
 per_second = "{value}/s"
+
+[scope]
+only = "Only connections of the account {account} are shown."

@@ -87,7 +87,7 @@ async fn run(backend: &Backend, who: &Caller, what: Listen, tap: Tap) -> Result<
             pattern,
         } => ops::kv::listen(backend, cluster, bucket, pattern, tap).await,
         Listen::Rates { cluster } => ops::monitor::listen_rates(backend, cluster, tap).await,
-        Listen::Events { cluster } => ops::monitor::listen_events(backend, cluster, tap).await,
+        Listen::Events { cluster } => ops::monitor::listen_events(backend, who, cluster, tap).await,
         Listen::Calls { cluster } => ops::decode::listen_calls(backend, who, cluster, tap).await,
     }
 }

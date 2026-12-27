@@ -18,18 +18,29 @@ pub struct Fake {
 
 struct World {
     system: bool,
+    /// Whether it says which account a connection is in.
+    user_info: bool,
     silent: Arc<Mutex<HashSet<String>>>,
     rounds: AtomicU64,
 }
 
 impl Fake {
     pub async fn start(system: bool) -> Self {
+        Self::with(system, true).await
+    }
+
+    pub async fn start_without_user_info() -> Self {
+        Self::with(true, false).await
+    }
+
+    async fn with(system: bool, user_info: bool) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("nats://{}", listener.local_addr().unwrap());
         let events = broadcast::channel(64).0;
         let silent: Arc<Mutex<HashSet<String>>> = Arc::default();
         let world = Arc::new(World {
             system,
+            user_info,
             silent: silent.clone(),
             rounds: AtomicU64::new(1),
         });
@@ -137,6 +148,9 @@ impl World {
             return vec![jetstream(api)];
         }
         if subject == "$SYS.REQ.USER.INFO" {
+            if !self.user_info {
+                return Vec::new();
+            }
             return vec![json!({"data": {"account": "APP"}})];
         }
         let Some(rest) = subject.strip_prefix("$SYS.REQ.SERVER.") else {

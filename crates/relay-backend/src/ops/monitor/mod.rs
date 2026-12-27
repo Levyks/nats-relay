@@ -7,6 +7,7 @@ mod parse;
 mod problems;
 mod rates;
 mod reach;
+mod scope;
 mod sources;
 mod watcher;
 
@@ -16,10 +17,13 @@ use crate::{Backend, Result, Tap, now};
 use relay_api::monitor::*;
 use relay_api::{ApiError, Caller, ClusterId, Handle, LiveEvent};
 use sources::{Ask, Endpoint, ask};
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
 
 /// The most events of one page.
 const EVENT_PAGE: u32 = 500;
+/// How long a listener goes on before its rights are read again.
+const RECHECK: Duration = Duration::from_secs(2);
 
 fn partial<T>(value: T, missing: Vec<(String, String)>) -> Partial<T> {
     Partial {
@@ -90,9 +94,10 @@ impl Handle<ServerRaw> for Backend {
 }
 
 impl Handle<ConnectionList> for Backend {
-    async fn handle(&self, _: &Caller, op: ConnectionList) -> Result<Partial<ConnectionPage>> {
+    async fn handle(&self, who: &Caller, op: ConnectionList) -> Result<Partial<ConnectionPage>> {
         let watch = watcher::watch(self, op.cluster).await?;
         let nats = self.nats(op.cluster).await?;
+        let scope = scope::of(self, who, op.cluster, &nats).await?;
         let (names, mut missing) = {
             let state = watch.state();
             (state.names(), state.missing.clone())
@@ -100,6 +105,7 @@ impl Handle<ConnectionList> for Backend {
         let query = connections::Query {
             search: &op.search,
             server: op.server.as_deref(),
+            account: scope.only(),
             closed: op.closed,
             order: op.order,
             offset: op.offset,
@@ -118,10 +124,11 @@ impl Handle<ConnectionList> for Backend {
 }
 
 impl Handle<ConnectionGet> for Backend {
-    async fn handle(&self, _: &Caller, op: ConnectionGet) -> Result<Connection> {
+    async fn handle(&self, who: &Caller, op: ConnectionGet) -> Result<Connection> {
         sources::check_id(&op.server)?;
         let watch = watcher::watch(self, op.cluster).await?;
         let nats = self.nats(op.cluster).await?;
+        let scope = scope::of(self, who, op.cluster, &nats).await?;
         let names = watch.state().names();
         let options = Ask {
             auth: true,
@@ -139,52 +146,69 @@ impl Handle<ConnectionGet> for Backend {
             Some(parse::connection(row, (id, name)))
         });
         found
-            .filter(|c| c.cid == op.cid)
+            // One of another account is answered as one that is not there.
+            .filter(|c| c.cid == op.cid && scope.sees(&c.account))
             .ok_or_else(|| ApiError::NotFound("This connection is not there any more.".into()))
     }
 }
 
 impl Handle<ReachOf> for Backend {
-    async fn handle(&self, _: &Caller, op: ReachOf) -> Result<Reach> {
+    async fn handle(&self, who: &Caller, op: ReachOf) -> Result<Reach> {
         let watch = watcher::watch(self, op.cluster).await?;
         let nats = self.nats(op.cluster).await?;
         let (names, expected) = {
             let state = watch.state();
             (state.names(), state.expected())
         };
-        reach::reach(&nats, &op.subject, &names, expected).await
+        let manages = scope::manages(self, who, op.cluster).await?;
+        reach::reach(&nats, &op.subject, &names, expected, manages).await
     }
 }
 
 impl Handle<SubjectTree> for Backend {
-    async fn handle(&self, _: &Caller, op: SubjectTree) -> Result<Vec<SubjectNode>> {
+    async fn handle(&self, who: &Caller, op: SubjectTree) -> Result<Vec<SubjectNode>> {
         let watch = watcher::watch(self, op.cluster).await?;
         let nats = self.nats(op.cluster).await?;
         let (names, listing) = {
             let state = watch.state();
             (state.names(), state.listing.clone())
         };
-        reach::tree(&nats, op.under.as_deref(), &names, listing.as_deref()).await
+        let manages = scope::manages(self, who, op.cluster).await?;
+        let under = op.under.as_deref();
+        reach::tree(&nats, under, &names, listing.as_deref(), manages).await
     }
 }
 
 impl Handle<EventPage> for Backend {
-    async fn handle(&self, _: &Caller, op: EventPage) -> Result<Vec<Event>> {
+    async fn handle(&self, who: &Caller, op: EventPage) -> Result<Vec<Event>> {
         let watch = watcher::watch(self, op.cluster).await?;
+        let nats = self.nats(op.cluster).await?;
+        let scope = scope::of(self, who, op.cluster, &nats).await?;
         let limit = op.limit.min(EVENT_PAGE) as usize;
-        Ok(watch.state().events(op.before, limit))
+        Ok(watch.state().events(op.before, limit, &scope))
     }
 }
 
-/// Sends what comes over `events` to the screen until it stops listening.
-async fn forward<T: Clone>(
-    mut events: tokio::sync::broadcast::Receiver<T>,
-    tap: Tap,
-    wrap: fn(T) -> LiveEvent,
-) -> Result<()> {
+impl Handle<ScopeGet> for Backend {
+    async fn handle(&self, who: &Caller, op: ScopeGet) -> Result<Option<String>> {
+        let nats = self.nats(op.cluster).await?;
+        let scope = scope::of(self, who, op.cluster, &nats).await?;
+        Ok(scope.only().map(str::to_owned))
+    }
+}
+
+pub(crate) async fn listen_rates(backend: &Backend, cluster: ClusterId, tap: Tap) -> Result<()> {
+    let watch = watcher::watch(backend, cluster).await?;
+    if let Some(note) = watch.state().note.clone() {
+        return Err(ApiError::Unavailable(note));
+    }
+    let mut rates = watch.rates.subscribe();
+    // Only the watcher keeps it, so that its end is noticed.
+    drop(watch);
+    tap.send(LiveEvent::Started);
     loop {
-        let event = match events.recv().await {
-            Ok(event) => wrap(event),
+        let event = match rates.recv().await {
+            Ok(sample) => LiveEvent::Rates(sample),
             Err(RecvError::Lagged(count)) => LiveEvent::Dropped { count },
             // The cluster was forgotten.
             Err(RecvError::Closed) => return Ok(()),
@@ -195,22 +219,37 @@ async fn forward<T: Clone>(
     }
 }
 
-pub(crate) async fn listen_rates(backend: &Backend, cluster: ClusterId, tap: Tap) -> Result<()> {
+pub(crate) async fn listen_events(
+    backend: &Backend,
+    who: &Caller,
+    cluster: ClusterId,
+    tap: Tap,
+) -> Result<()> {
     let watch = watcher::watch(backend, cluster).await?;
-    if let Some(note) = watch.state().note.clone() {
-        return Err(ApiError::Unavailable(note));
+    let nats = backend.nats(cluster).await?;
+    let mut scope = scope::of(backend, who, cluster, &nats).await?;
+    drop(nats);
+    let mut checked = Instant::now();
+    let mut events = watch.events.subscribe();
+    drop(watch);
+    tap.send(LiveEvent::Started);
+    loop {
+        let event = events.recv().await;
+        // Rights can change while somebody listens.
+        if checked.elapsed() >= RECHECK {
+            let nats = backend.nats(cluster).await?;
+            scope = scope::of(backend, who, cluster, &nats).await?;
+            checked = Instant::now();
+        }
+        let event = match event {
+            Ok(kept) if kept.seen_by(&scope) => LiveEvent::Event(kept.event),
+            Ok(_) => continue,
+            Err(RecvError::Lagged(count)) => LiveEvent::Dropped { count },
+            // The cluster was forgotten.
+            Err(RecvError::Closed) => return Ok(()),
+        };
+        if !tap.send(event) {
+            return Ok(());
+        }
     }
-    let rates = watch.rates.subscribe();
-    // Only the watcher keeps it, so that its end is noticed.
-    drop(watch);
-    tap.send(LiveEvent::Started);
-    forward(rates, tap, LiveEvent::Rates).await
-}
-
-pub(crate) async fn listen_events(backend: &Backend, cluster: ClusterId, tap: Tap) -> Result<()> {
-    let watch = watcher::watch(backend, cluster).await?;
-    let events = watch.events.subscribe();
-    drop(watch);
-    tap.send(LiveEvent::Started);
-    forward(events, tap, LiveEvent::Event).await
 }

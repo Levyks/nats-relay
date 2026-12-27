@@ -96,11 +96,12 @@ pub(crate) fn detail(relay: Relay, cluster: ClusterId, name: String) -> impl Vie
             ),
             text(title).title(),
             shown,
+            // It names accounts and settings: for who manages the cluster.
             dyn_view(
-                move || id.get(),
-                move |id| match id {
-                    Some(id) => raw(relay, cluster, id.clone()).boxed(),
-                    None => col![].boxed(),
+                move || (id.get(), relay.may_configure(cluster)),
+                move |(id, may)| match id {
+                    Some(id) if *may => raw(relay, cluster, id.clone()).boxed(),
+                    _ => col![].boxed(),
                 },
             ),
         ]

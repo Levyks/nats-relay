@@ -67,6 +67,8 @@ pub(crate) struct Ask {
     pub offset: u64,
     pub limit: u32,
     pub cid: Option<u64>,
+    /// Only the connections of this account.
+    pub account: Option<String>,
     /// Only subscriptions that a message on this subject would reach.
     pub test: Option<String>,
 }
@@ -89,6 +91,9 @@ impl Ask {
                 all.insert("subscriptions".into(), self.subjects.into());
                 all.insert("subscriptions_detail".into(), self.detail.into());
                 all.insert("state".into(), self.state().0.into());
+                if let Some(account) = &self.account {
+                    all.insert("acc".into(), account.clone().into());
+                }
             }
             Endpoint::Subsz => {
                 all.insert("subscriptions".into(), true.into());
@@ -121,6 +126,9 @@ impl Ask {
                     all.push(("subs", "1".into()));
                 }
                 all.push(("state", self.state().1.into()));
+                if let Some(account) = &self.account {
+                    all.push(("acc", account.clone()));
+                }
             }
             Endpoint::Subsz => {
                 all.push(("subs", "1".into()));

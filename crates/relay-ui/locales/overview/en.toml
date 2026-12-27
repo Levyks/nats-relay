@@ -25,6 +25,7 @@ messages = "Messages per second"
 bytes = "Bytes per second"
 inbound = "In"
 outbound = "Out"
+utc = "Times of the charts are in UTC."
 empty = "No samples yet. Relay records them while it watches the cluster."
 
 [attention]

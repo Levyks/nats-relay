@@ -184,7 +184,10 @@ pub(crate) fn connection(v: &Value, server: (&str, &str)) -> Connection {
         name: text(v, "name"),
         ip: text(v, "ip"),
         port: number(v, "port") as u16,
-        account: text(v, "account"),
+        // Monitoring names every account but the global one.
+        account: Some(text(v, "account"))
+            .filter(|a| !a.is_empty())
+            .unwrap_or_else(|| super::scope::GLOBAL.to_owned()),
         user: text(v, "authorized_user"),
         lang: text(v, "lang"),
         version: text(v, "version"),

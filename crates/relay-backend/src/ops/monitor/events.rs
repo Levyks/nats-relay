@@ -22,6 +22,9 @@ pub(crate) struct Told {
     pub about: Subject,
     pub kind: String,
     pub summary: String,
+    /// Whose connection it is about. `None` for what concerns the own account or
+    /// the whole cluster.
+    pub account: Option<String>,
 }
 
 /// `None` for what is not worth keeping.
@@ -161,7 +164,17 @@ pub(crate) fn tell(subject: &str, v: &Value) -> Option<Told> {
         }
         _ => (Info, about, format!("{}.", short.replace('_', " "))),
     };
+    // The server writes the account into the subject of these.
+    let account = matches!(about, Subject::Connection { .. }).then(|| {
+        let mut tokens = subject.split('.');
+        let from_subject = (tokens.next() == Some("$SYS") && tokens.next() == Some("ACCOUNT"))
+            .then(|| tokens.next())
+            .flatten();
+        // Nothing known is nobody's: only a manager sees it.
+        from_subject.unwrap_or_default().to_owned()
+    });
     Some(Told {
+        account,
         severity,
         about,
         kind,
@@ -197,6 +210,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(left.severity, Severity::Warning);
+        assert_eq!(left.account.as_deref(), Some("A"));
+        assert_eq!(told.account, None);
         assert_eq!(
             left.summary,
             "billing left n1: Slow Consumer (Pending Bytes)."

@@ -320,9 +320,13 @@ fn charts(
             .stretch(),
         )
     };
-    uniform_grid((chart(t.chart.messages, false), chart(t.chart.bytes, true)))
+    let charts = uniform_grid((chart(t.chart.messages, false), chart(t.chart.bytes, true)))
         .min_column_width(360.0)
-        .gap(16)
+        .gap(16);
+    // The chart knows no time zone of the user.
+    col![charts, text(t.chart.utc).caption().muted()]
+        .gap(6)
+        .stretch()
 }
 
 fn attention(relay: Relay, cluster: ClusterId, overview: RwSignal<Option<Overview>>) -> impl View {

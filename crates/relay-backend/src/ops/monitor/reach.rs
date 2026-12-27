@@ -2,7 +2,8 @@
 
 use super::connections::{self, SCAN};
 use super::problems::{ConsumerFact, StreamFact};
-use super::sources::{Ask, Endpoint, ask, check_id};
+use super::scope::own_account;
+use super::sources::{Ask, Endpoint, ask};
 use super::{js, parse};
 use crate::Result;
 use crate::hub::Nats;
@@ -11,7 +12,6 @@ use relay_api::ApiError;
 use relay_api::monitor::{Reach, ReachSubscription, SubjectNode};
 use relay_decode::subject;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::time::Duration;
 
 /// The most subscriptions, and streams and consumers, of one answer.
 const FOUND: usize = 500;
@@ -23,34 +23,6 @@ pub(crate) const NODES: usize = 500;
 /// Connections and subjects that the tree is built from.
 const TREE_SCAN: usize = 5_000;
 const PATTERNS: usize = 20_000;
-
-/// The account of Relay's own connection. Subjects of others are not the same
-/// subjects, and not for this caller to see.
-async fn account(nats: &Nats) -> Option<String> {
-    let answer = tokio::time::timeout(
-        Duration::from_millis(700),
-        nats.client.request("$SYS.REQ.USER.INFO", "".into()),
-    );
-    if let Ok(Ok(message)) = answer.await {
-        let value: serde_json::Value = serde_json::from_slice(&message.payload).ok()?;
-        let account = parse::text(value.get("data")?, "account");
-        return (!account.is_empty()).then_some(account);
-    }
-    // Before 2.10 the server does not say; monitoring may.
-    let options = Ask {
-        auth: true,
-        limit: 1,
-        cid: Some(nats.client.server_info().client_id),
-        ..Ask::default()
-    };
-    let server = nats.client.server_info().server_id;
-    check_id(&server).ok()?;
-    let answers = ask(nats, Endpoint::Connz, &options, Some(&server), 1);
-    let answers = answers.await.ok()?;
-    let (.., value) = answers.values.first()?;
-    let account = parse::text(parse::list(value, "connections").first()?, "account");
-    (!account.is_empty()).then_some(account)
-}
 
 struct Subs {
     found: Vec<ReachSubscription>,
@@ -129,7 +101,11 @@ async fn by_subsz(
             pattern: sub.subject,
             queue: sub.queue,
             name: row.map(|row| parse::text(row, "name")).unwrap_or_default(),
-            server: names.get(&server).cloned().unwrap_or(server),
+            server: names
+                .get(&server)
+                .cloned()
+                .unwrap_or_else(|| server.clone()),
+            server_id: server,
             cid,
         });
     }
@@ -147,6 +123,7 @@ async fn by_connections(
         auth: true,
         subjects: true,
         detail: true,
+        account: account.map(str::to_owned),
         ..Ask::default()
     };
     let scan = connections::scan(nats, options, None, names, usize::MAX, SCAN).await?;
@@ -165,6 +142,7 @@ async fn by_connections(
                     pattern: s.subject,
                     queue: s.queue,
                     server: c.server_name.clone(),
+                    server_id: c.server.clone(),
                     cid: c.cid,
                     name: c.name.clone(),
                 });
@@ -208,6 +186,7 @@ pub(crate) async fn reach(
     subject: &str,
     names: &HashMap<String, String>,
     expected: usize,
+    manages: bool,
 ) -> Result<Reach> {
     let subject = subject.trim();
     if !subject::is_literal(subject) || subject.len() > 1024 {
@@ -215,11 +194,16 @@ pub(crate) async fn reach(
             "Enter one subject, without wildcards, such as orders.eu.new.".into(),
         ));
     }
-    let account = account(nats).await;
+    let account = own_account(nats).await;
     let account = account.as_deref();
-    let subs = match by_subsz(nats, subject, account, names).await {
-        Ok(subs) => Some(subs),
-        Err(_) => by_connections(nats, subject, account, names).await.ok(),
+    // Without knowing which account is Relay's, only a manager sees subscriptions.
+    let subs = if account.is_none() && !manages {
+        None
+    } else {
+        match by_subsz(nats, subject, account, names).await {
+            Ok(subs) => Some(subs),
+            Err(_) => by_connections(nats, subject, account, names).await.ok(),
+        }
     };
     let mut complete = subs.as_ref().is_some_and(|s| s.complete);
     // Over monitoring addresses, a server without one is not seen.
@@ -303,6 +287,7 @@ pub(crate) async fn tree(
     under: Option<&str>,
     names: &HashMap<String, String>,
     listing: Option<&js::Listing>,
+    manages: bool,
 ) -> Result<Vec<SubjectNode>> {
     let mut patterns = Vec::new();
     let streams = match listing {
@@ -314,23 +299,26 @@ pub(crate) async fn tree(
             patterns.push((subject.clone(), Some(stream.name.clone())));
         }
     }
-    let account = account(nats).await;
+    let account = own_account(nats).await;
     let options = Ask {
         auth: true,
         subjects: true,
+        account: account.clone(),
         ..Ask::default()
     };
-    let scan = connections::scan(nats, options, None, names, usize::MAX, TREE_SCAN).await;
+    let scan = if account.is_none() && !manages {
+        Ok(Default::default())
+    } else {
+        connections::scan(nats, options, None, names, usize::MAX, TREE_SCAN).await
+    };
     let scan = match scan {
         Ok(scan) => scan.rows,
         // The streams alone are still a tree.
         Err(ApiError::Unavailable(_)) if streams.is_some() => Vec::new(),
         Err(error) => return Err(error),
     };
-    let own = scan
+    let subscriptions = scan
         .iter()
-        .filter(|c| account.as_ref().is_none_or(|own| c.account == *own));
-    let subscriptions = own
         .flat_map(|c| &c.subscriptions)
         .filter(|s| !hidden(&s.subject))
         .take(PATTERNS)

@@ -140,10 +140,8 @@ fn groups(relay: Relay, cluster: ClusterId, reach: &Reach) -> impl View + use<> 
         if let Some(queue) = &s.queue {
             line = format!("{line}, {}", t.queue(queue.clone()).get());
         }
-        // The answer says the server by name, and the page of a connection wants
-        // its id: the link goes to the server's connections.
         col![
-            page_link(name, Page::ServerConnections(s.server.clone())),
+            page_link(name, Page::Connection(s.server_id.clone(), s.cid)),
             text(line).caption().muted().wrap(),
         ]
         .gap(2)

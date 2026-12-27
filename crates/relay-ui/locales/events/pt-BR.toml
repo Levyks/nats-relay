@@ -16,3 +16,9 @@ detail = "Evento"
 kind = "Tipo"
 pick = "Escolha um evento para ver tudo."
 close = "Fechar"
+
+[relay]
+lost = "O Relay perdeu a conexão com o cluster."
+restored = "O Relay está conectado ao cluster de novo."
+began = "{about}: {what}"
+ended = "{about}, isto acabou: {what}"

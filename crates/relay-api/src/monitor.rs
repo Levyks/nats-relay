@@ -220,6 +220,7 @@ pub struct ReachSubscription {
     pub pattern: String,
     pub queue: Option<String>,
     pub server: String,
+    pub server_id: String,
     pub cid: u64,
     pub name: String,
 }
@@ -254,8 +255,11 @@ crate::op::ops! {
     /// What Relay saw while it was connected, at most `points` samples, oldest first.
     RateHistory { cluster: ClusterId, minutes: u32, points: u32 } -> Vec<Sample>, View;
     ServerList { cluster: ClusterId } -> Partial<Vec<Server>>, View;
-    /// The raw answer of the server, as JSON.
-    ServerRaw { cluster: ClusterId, id: String } -> String, View;
+    /// The raw answer of the server, as JSON. It names accounts and settings.
+    ServerRaw { cluster: ClusterId, id: String } -> String, Configure;
+    /// The NATS account that connections and their events are narrowed to for this
+    /// caller, or `None` where all accounts are shown: to who manages the cluster.
+    ScopeGet { cluster: ClusterId } -> Option<String>, View;
     ConnectionList {
         cluster: ClusterId,
         /// Words to look for in names, addresses, users and subjects.

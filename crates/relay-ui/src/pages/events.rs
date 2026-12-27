@@ -3,7 +3,7 @@
 use crate::Relay;
 use crate::monitor_parts as parts;
 use crate::parts::{CARD_END, inset, page, title_row};
-use relay_api::monitor::{Event, EventPage, Severity};
+use relay_api::monitor::{Event, EventPage, Problem, Severity};
 use relay_api::{ClusterId, Listen, LiveEvent};
 use sagui::prelude::*;
 
@@ -16,6 +16,25 @@ sagui_i18n::load! {
 const KEPT: usize = 1000;
 /// How many are asked for when the page opens.
 const FIRST: u32 = 500;
+
+/// What happened. Relay's own events are said in the language of the user, from
+/// their kind and what they carry; those of NATS as the backend wrote them.
+fn summary(relay: Relay, event: &Event) -> String {
+    let t = translations().relay;
+    let problem = || {
+        let problem: Problem = serde_json::from_str(event.json.as_deref()?).ok()?;
+        let about = parts::about(&problem.about);
+        Some((about, parts::trouble(relay, &problem)))
+    };
+    let said = match event.kind.as_str() {
+        "relay.connection.lost" => Some(t.lost.get().to_string()),
+        "relay.connection.restored" => Some(t.restored.get().to_string()),
+        "relay.problem.began" => problem().map(|(about, what)| t.began(about, what).get()),
+        "relay.problem.ended" => problem().map(|(about, what)| t.ended(about, what).get()),
+        _ => None,
+    };
+    said.unwrap_or_else(|| event.summary.clone())
+}
 
 /// Puts `new` among `all`, newest first, each once.
 fn merge(all: &mut Vec<Event>, new: Vec<Event>) {
@@ -74,7 +93,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         .id("severity")
         .width(120.0)
         .hide_below(520),
-        Column::computed(t.what, |e: &Event| e.summary.clone())
+        Column::computed(t.what, move |e: &Event| summary(relay, e))
             .id("what")
             .min_width(160.0)
             .flex(1.0)
@@ -86,7 +105,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
     ];
     let list = table(events, |e: &Event| e.id)
         .columns(columns)
-        .format_label(|e| e.summary.clone())
+        .format_label(move |e| summary(relay, e))
         .filter(move |e| e.severity >= least.get())
         .selected(selected)
         .row_lines()
@@ -140,6 +159,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         col![
             title_row(560.0, move || text(t.title).title(), severities),
             text(t.watched).muted().wrap(),
+            parts::scope_note(relay, cluster),
             show(
                 move || first.error().is_some(),
                 info_bar(move || first.error().unwrap_or_default())
@@ -183,7 +203,7 @@ fn one(
         ))
         .gap(10)
         .align_controls(),
-        text(event.summary.clone()).wrap().selectable(true),
+        text(summary(relay, event)).wrap().selectable(true),
         text(format!("{}: {}", t.kind.get(), event.kind))
             .caption()
             .muted()

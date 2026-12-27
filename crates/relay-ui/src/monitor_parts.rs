@@ -1,7 +1,7 @@
 //! What the pages about the state of a cluster say in the same way.
 
 use crate::{Page, Relay, Route};
-use relay_api::monitor::{Problem, Severity, Subject, Trouble};
+use relay_api::monitor::{Problem, ScopeGet, Severity, Subject, Trouble};
 use relay_api::{ClusterId, Time};
 use sagui::prelude::*;
 
@@ -177,6 +177,19 @@ pub(crate) fn trouble(relay: Relay, problem: &Problem) -> String {
         Trouble::SlowConsumer { count: n } => t.slow_consumer(sagui_i18n::grouped(*n)).get(),
         Trouble::ServerUnreachable { error } => t.unreachable(error.clone()).get(),
     }
+}
+
+/// Says where the connections on the page are those of one account alone.
+pub(crate) fn scope_note(relay: Relay, cluster: ClusterId) -> impl View {
+    let scope = load(move || relay.call(ScopeGet { cluster }));
+    let account = memo(move || scope.value().flatten());
+    dyn_view(
+        move || account.get(),
+        |account| match account {
+            Some(account) => info_bar(translations().scope.only(account.clone())).boxed(),
+            None => col![].boxed(),
+        },
+    )
 }
 
 /// One fact: its name, and under or beside it what it is.

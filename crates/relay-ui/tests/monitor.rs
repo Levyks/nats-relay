@@ -8,6 +8,7 @@ use relay_api::{ApiError, ClusterId, Listen, LiveEvent, Time};
 use relay_ui::testing::Fake;
 use relay_ui::{Page, Relay, Route};
 use sagui::headless::{Role, TestApp};
+use sagui::localization::packs;
 
 const C: ClusterId = ClusterId(1);
 
@@ -135,12 +136,14 @@ fn backend() -> Fake {
             }))
         })
         .on::<ConnectionGet>(|op| Ok(connection(op.cid, "billing")))
+        .on::<ScopeGet>(|_| Ok(None))
         .on::<ReachOf>(|_| {
             Ok(Reach {
                 subscriptions: vec![ReachSubscription {
                     pattern: "orders.>".into(),
                     queue: Some("workers".into()),
                     server: "n1".into(),
+                    server_id: "IDn1".into(),
                     cid: 1,
                     name: "billing".into(),
                 }],
@@ -336,4 +339,78 @@ fn events_arrive_and_filter_by_severity() {
     ui.by_text("A leader was lost.").click();
     ui.run_tasks();
     ui.expect_text("Kind: relay.test");
+}
+
+#[test]
+fn a_viewer_is_told_what_is_narrowed_and_offered_no_raw_answer() {
+    let viewer = || {
+        let mut cluster = common::cluster(1, "prod");
+        cluster.level = relay_api::Level::View;
+        backend()
+            .on::<relay_api::clusters::ClusterList>(move |_| Ok(vec![cluster.clone()]))
+            .on::<ScopeGet>(|_| Ok(Some("ORDERS".into())))
+    };
+    let narrowed = "Only connections of the account ORDERS are shown.";
+    for page in [Page::Connections, Page::Events] {
+        let (_, mut ui) = open(&viewer(), Route::Cluster(C, page), 420);
+        ui.run_tasks();
+        ui.expect_text(narrowed);
+        ui.expect_no_overflow();
+    }
+    let (_, mut ui) = open(
+        &viewer(),
+        Route::Cluster(C, Page::Server("n1".into())),
+        1280,
+    );
+    ui.run_tasks();
+    ui.by_text("Raw answer (/varz)").expect_count(0);
+    let (_, _, mut manager) = at(Page::Server("n1".into()), 1280);
+    manager.by_text("Raw answer (/varz)").expect_count(1);
+}
+
+#[test]
+fn a_subscription_leads_to_its_connection() {
+    let (_, relay, mut ui) = at(Page::Subjects(Some("orders.eu.new".into())), 1280);
+    ui.by_role(Role::Link).name("billing").click();
+    assert_eq!(
+        relay.router.current(),
+        Route::Cluster(C, Page::Connection("IDn1".into(), 1))
+    );
+}
+
+#[test]
+fn relays_own_events_are_in_the_language_of_the_user() {
+    let problem = Problem {
+        severity: Severity::Danger,
+        about: Subject::Stream {
+            name: "ORDERS".into(),
+        },
+        what: Trouble::NoLeader,
+        since: Time(0),
+    };
+    let mut told = event(1, Severity::Danger, "Stream ORDERS has no leader.");
+    told.kind = "relay.problem.began".into();
+    told.json = Some(serde_json::to_string(&problem).unwrap());
+    let fake = backend().on::<EventPage>(move |_| Ok(vec![told.clone()]));
+    let said = [
+        "Stream ORDERS: It has no leader, so it accepts nothing until one is elected.",
+        "Stream ORDERS: Não há líder, então nada é aceito até que um seja eleito.",
+    ];
+    for (pack, language, said) in [
+        (packs::english(), 0, said[0]),
+        (packs::brazilian_portuguese(), 1, said[1]),
+    ] {
+        let relay = fake.relay();
+        relay.locale.set(relay_ui::languages()[language].clone());
+        relay.router.replace(Route::Cluster(C, Page::Events));
+        let mut ui = TestApp::builder()
+            .size(1280, 800)
+            .reduced_motion(true)
+            .locale(pack)
+            .mount(move || relay_ui::root(relay));
+        for _ in 0..4 {
+            frame(&mut ui);
+        }
+        ui.by_text(said).expect_count(1);
+    }
 }
