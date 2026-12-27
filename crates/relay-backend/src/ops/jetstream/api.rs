@@ -21,9 +21,7 @@ pub(super) fn prefix(nats: &Nats) -> String {
 
 pub(super) fn lost(error: async_nats::RequestError) -> ApiError {
     match error.kind() {
-        RequestErrorKind::TimedOut => {
-            ApiError::Timeout("NATS did not answer in time.".into())
-        }
+        RequestErrorKind::TimedOut => ApiError::Timeout("NATS did not answer in time.".into()),
         RequestErrorKind::NoResponders => ApiError::Unavailable(
             "JetStream does not answer here. It is not enabled for this account.".into(),
         ),
@@ -164,7 +162,8 @@ mod tests {
 
     #[test]
     fn errors_keep_the_words_and_codes_of_nats() {
-        let error = serde_json::json!({"code": 404, "err_code": 10059, "description": "stream not found"});
+        let error =
+            serde_json::json!({"code": 404, "err_code": 10059, "description": "stream not found"});
         assert_eq!(
             said(&error),
             ApiError::NotFound("stream not found (code 404, error 10059)".into())

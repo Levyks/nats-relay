@@ -140,7 +140,12 @@ impl Handle<StreamUpdate> for Backend {
         let mirrors = current.get("mirror").is_some() || current.get("sources").is_some();
         check(&op.config, mirrors)?;
         let subject = format!("STREAM.UPDATE.{}", op.config.name);
-        ask(&nats, &subject, &config::changed_stream(current, &op.config)).await?;
+        ask(
+            &nats,
+            &subject,
+            &config::changed_stream(current, &op.config),
+        )
+        .await?;
         Ok(())
     }
 }

@@ -78,11 +78,7 @@ impl<T: Numbered> Backwards<T> {
             found.reverse();
             self.end = self.low;
             let thin = found.len() < self.batch / 2;
-            let width = if thin {
-                width.saturating_mul(4)
-            } else {
-                width
-            };
+            let width = if thin { width.saturating_mul(4) } else { width };
             self.window(width.max(self.batch as u64));
             Some(found)
         } else if width > self.batch as u64 {
@@ -138,7 +134,7 @@ mod tests {
     #[test]
     fn a_dense_stream_of_any_length_takes_one_request() {
         for end in [501, 500_000_001] {
-            let (found, requests) = newest(&[1..end], 100, 100);
+            let (found, requests) = newest(std::slice::from_ref(&(1..end)), 100, 100);
             assert_eq!(found, (end - 100..end).rev().collect::<Vec<_>>());
             assert_eq!(requests, 1, "{end}");
         }
@@ -166,11 +162,11 @@ mod tests {
     #[test]
     fn answers_cut_short_are_read_on() {
         // As when the bodies are large: fewer than asked for, and more to come.
-        let ranges = [1..30_u64];
+        let ranges = std::slice::from_ref(&(1..30_u64));
         let mut walk = Backwards::new(1, 30, 10);
         let mut found: Vec<u64> = Vec::new();
         while let Some(from) = walk.ask() {
-            let (messages, more) = fetch(&ranges, from, 3);
+            let (messages, more) = fetch(ranges, from, 3);
             found.extend(walk.answer(messages, more).into_iter().flatten());
         }
         assert_eq!(found, (1..30).rev().collect::<Vec<_>>());

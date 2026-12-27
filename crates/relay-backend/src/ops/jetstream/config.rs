@@ -111,7 +111,11 @@ fn merge_stream(raw: &mut Map<String, Value>, old: Option<&StreamConfig>, new: &
     );
     write!(replicas, "num_replicas", json!(new.replicas.max(1)));
     // NATS says "no age limit" with 0, and the others with -1.
-    write!(max_age_ms, "max_age", json!(new.max_age_ms.map_or(0, nanos)));
+    write!(
+        max_age_ms,
+        "max_age",
+        json!(new.max_age_ms.map_or(0, nanos))
+    );
     write!(max_bytes, "max_bytes", unlimited(new.max_bytes));
     write!(max_messages, "max_msgs", unlimited(new.max_messages));
     write!(
@@ -274,7 +278,11 @@ fn merge_consumer(
         set(raw, "max_deliver", Some(json!(value)));
     }
     if changed!(push_to) {
-        set(raw, "deliver_subject", new.push_to.as_ref().map(|s| json!(s)));
+        set(
+            raw,
+            "deliver_subject",
+            new.push_to.as_ref().map(|s| json!(s)),
+        );
     }
     if changed!(queue) {
         set(raw, "deliver_group", new.queue.as_ref().map(|s| json!(s)));
@@ -334,7 +342,12 @@ mod tests {
         assert_eq!(sent["max_age"], 1_000_000_000_u64);
         assert_eq!(sent["max_bytes"], 10);
         assert_eq!(sent["max_msgs"], 0, "untouched, even how it was written");
-        for key in ["compression", "metadata", "consumer_limits", "something_new"] {
+        for key in [
+            "compression",
+            "metadata",
+            "consumer_limits",
+            "something_new",
+        ] {
             assert_eq!(sent[key], raw_stream()[key], "{key}");
         }
     }

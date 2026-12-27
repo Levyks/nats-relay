@@ -137,7 +137,10 @@ async fn batched(
             Some(code) => {
                 return Err(broken(format!(
                     "{} (code {code})",
-                    message.description.as_deref().unwrap_or("direct get failed")
+                    message
+                        .description
+                        .as_deref()
+                        .unwrap_or("direct get failed")
                 )));
             }
             None => found.push(direct(message)?),
@@ -234,7 +237,12 @@ fn direct(message: Message) -> Result<Kept> {
     headers.sort();
     let header_bytes = match headers.len() {
         0 => 0,
-        _ => 12 + headers.iter().map(|(n, v)| n.len() + v.len() + 4).sum::<usize>(),
+        _ => {
+            12 + headers
+                .iter()
+                .map(|(n, v)| n.len() + v.len() + 4)
+                .sum::<usize>()
+        }
     };
     Ok(Kept {
         seq,
@@ -353,12 +361,7 @@ impl Scan {
         self.started.elapsed() > LONGEST
     }
 
-    async fn older(
-        mut self,
-        source: &impl Source,
-        first: u64,
-        end: u64,
-    ) -> Result<MessagePage> {
+    async fn older(mut self, source: &impl Source, first: u64, end: u64) -> Result<MessagePage> {
         let batch = self.batch();
         let mut walk = Backwards::new(first, end, batch);
         while let Some(from) = walk.ask() {
@@ -374,7 +377,12 @@ impl Scan {
         Ok(self.page)
     }
 
-    async fn newer(mut self, source: &impl Source, mut from: u64, last: u64) -> Result<MessagePage> {
+    async fn newer(
+        mut self,
+        source: &impl Source,
+        mut from: u64,
+        last: u64,
+    ) -> Result<MessagePage> {
         let batch = self.batch();
         loop {
             let (messages, more) = source.fetch(from, batch).await?;
@@ -383,8 +391,7 @@ impl Scan {
                 let seq = message.seq;
                 from = seq + 1;
                 if self.take(source, message).await {
-                    self.page.next =
-                        (seq < last).then_some(From::Sequence { seq: seq + 1 });
+                    self.page.next = (seq < last).then_some(From::Sequence { seq: seq + 1 });
                     return Ok(self.page);
                 }
             }
@@ -397,12 +404,7 @@ impl Scan {
 
 /// The first sequence stored at or after `time`, found by halving: as good for 500
 /// million messages as for 500, with any NATS.
-async fn sequence_at(
-    source: &impl Source,
-    first: u64,
-    last: u64,
-    time: Time,
-) -> Result<u64> {
+async fn sequence_at(source: &impl Source, first: u64, last: u64, time: Time) -> Result<u64> {
     let (mut low, mut high) = (first, last + 1);
     while low < high {
         let middle = low + (high - low) / 2;
@@ -564,7 +566,10 @@ mod tests {
         let page = Scan::new("", 10, 1000).older(&source, 1, 26).await.unwrap();
         assert_eq!(seqs(&page), (16..=25).rev().collect::<Vec<_>>());
         assert_eq!(page.next, Some(From::Before { seq: 16 }));
-        let page = Scan::new("", 10, 1000).newer(&source, 21, 25).await.unwrap();
+        let page = Scan::new("", 10, 1000)
+            .newer(&source, 21, 25)
+            .await
+            .unwrap();
         assert_eq!(seqs(&page), [21, 22, 23, 24, 25]);
         assert_eq!(page.next, None);
         let page = Scan::new("", 10, 1000).older(&source, 1, 11).await.unwrap();
@@ -574,7 +579,7 @@ mod tests {
     #[tokio::test]
     async fn a_time_is_found_by_halving() {
         let source = made(500_000_000);
-        let seq = sequence_at(&source, 1, 500_000_000, Time(1234_000 - 1))
+        let seq = sequence_at(&source, 1, 500_000_000, Time(1_234_000 - 1))
             .await
             .unwrap();
         assert_eq!(seq, 1234);
