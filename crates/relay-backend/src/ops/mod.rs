@@ -7,6 +7,8 @@ pub(crate) mod jetstream;
 pub(crate) mod kv;
 pub(crate) mod messages;
 pub(crate) mod monitor;
+#[cfg(test)]
+mod tests_access;
 
 /// Holds the place of answers that are not written yet.
 macro_rules! not_built {

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/relay-api", "crates/relay-backend", "crates/relay-decode", "crates/relay-desktop", "crates/relay-ui"]
+members = ["crates/relay-api", "crates/relay-backend", "crates/relay-decode", "crates/relay-desktop", "crates/relay-server", "crates/relay-ui", "crates/relay-web", "xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -38,6 +38,12 @@ unsafe_code = "warn"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Password hashes are unbearably slow without it, also in tests.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 lto = "fat"

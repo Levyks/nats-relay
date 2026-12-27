@@ -79,3 +79,19 @@ pub struct LiveMessage {
     pub preview: String,
     pub format: String,
 }
+
+/// What a browser says over the server's live socket. One socket carries many
+/// listeners, told apart by ids of the browser's choosing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum SocketAsk {
+    Listen { id: u64, what: Listen },
+    Stop { id: u64 },
+}
+
+/// What the server says there: an event of one listener.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SocketEvent {
+    pub id: u64,
+    pub event: LiveEvent,
+}

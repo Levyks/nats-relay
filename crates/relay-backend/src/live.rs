@@ -62,8 +62,20 @@ pub(crate) async fn start(backend: &Backend, who: &Caller, what: Listen) -> Resu
         dropped: dropped.clone(),
     };
     let (backend, who) = (backend.clone(), who.clone());
+    let cluster = what.cluster();
+    // Taken now, so that a change between here and the start is not missed.
+    let mut changes = backend.hub.changes();
     let work = tokio::spawn(async move {
-        let error = run(&backend, &who, what, tap).await.err();
+        let changed = async move {
+            // A receiver that fell behind may have missed this cluster.
+            while changes.recv().await.is_ok_and(|id| id != cluster) {}
+        };
+        let error = tokio::select! {
+            over = run(&backend, &who, what, tap) => over.err(),
+            () = changed => Some(ApiError::Unavailable(
+                "The settings of this cluster changed, or it was forgotten.".into(),
+            )),
+        };
         // The last word waits for room, so that it always arrives.
         let _ = events.send(LiveEvent::Ended { error }).await;
     });
@@ -77,6 +89,11 @@ pub(crate) async fn start(backend: &Backend, who: &Caller, what: Listen) -> Resu
 /// Each area sends `Started` once it listens, and returns when it is over.
 async fn run(backend: &Backend, who: &Caller, what: Listen, tap: Tap) -> Result<(), ApiError> {
     use crate::ops;
+    #[cfg(feature = "testing")]
+    if backend.idle.load(Ordering::Relaxed) {
+        tap.send(LiveEvent::Started);
+        return std::future::pending().await;
+    }
     match what {
         Listen::Messages { cluster, subjects } => {
             ops::messages::listen(backend, cluster, subjects, tap).await
