@@ -39,6 +39,12 @@ unsafe_code = "warn"
 [profile.dev]
 debug = "line-tables-only"
 
+# Password hashes are unbearably slow without it, also in tests.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

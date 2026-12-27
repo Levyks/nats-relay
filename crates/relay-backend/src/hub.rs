@@ -2,14 +2,16 @@
 
 use crate::schema::{Cluster, clusters};
 use crate::{Backend, Result, now};
-use async_nats::{Client, ConnectOptions, Event, jetstream};
+use async_nats::rustls::pki_types::CertificateDer;
+use async_nats::rustls::pki_types::pem::PemObject as _;
+use async_nats::{Client, ConnectOptions, Event, jetstream, rustls};
 use queria_sqlite::prelude::queries;
 use relay_api::clusters::{Auth, ClusterConfig, Link, Secret};
-use relay_api::{ApiError, ClusterId};
+use relay_api::{ApiError, ClusterId, Time};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, broadcast};
 
 /// How long to wait for a connection, and for most answers.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
@@ -28,33 +30,80 @@ pub(crate) struct Nats {
 
 impl Nats {
     pub fn link(&self) -> Link {
-        self.link.lock().unwrap().clone()
+        let mut link = self.link.lock().unwrap();
+        // After a reconnect the name of the server is not known until asked for.
+        if let Link::Connected {
+            server, version, ..
+        } = &mut *link
+            && server.is_empty()
+        {
+            let info = self.client.server_info();
+            *server = info.server_name;
+            *version = info.version;
+        }
+        link.clone()
+    }
+
+    /// Ends the subscriptions and the connections, for one that is let go of.
+    pub async fn close(&self) {
+        let _ = self.client.drain().await;
+        if let Some(system) = &self.system {
+            let _ = system.drain().await;
+        }
     }
 }
 
 type Slot = Arc<OnceCell<Arc<Nats>>>;
 
-#[derive(Default)]
-pub(crate) struct Hub(Mutex<HashMap<ClusterId, Slot>>);
+pub(crate) struct Hub {
+    slots: Mutex<HashMap<ClusterId, Slot>>,
+    /// Why the last attempt to connect failed, and since when.
+    failed: Mutex<HashMap<ClusterId, (Time, String)>>,
+    /// The clusters that were let go of, for those who listen to them.
+    changed: broadcast::Sender<ClusterId>,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self {
+            slots: Mutex::default(),
+            failed: Mutex::default(),
+            changed: broadcast::channel(64).0,
+        }
+    }
+}
 
 impl Hub {
     fn slot(&self, id: ClusterId) -> Slot {
-        self.0.lock().unwrap().entry(id).or_default().clone()
+        self.slots.lock().unwrap().entry(id).or_default().clone()
+    }
+
+    /// Tells which clusters were changed or forgotten from now on.
+    pub fn changes(&self) -> broadcast::Receiver<ClusterId> {
+        self.changed.subscribe()
     }
 
     /// Lets go of a connection, after its configuration changed. The next question
     /// connects anew.
     pub fn forget(&self, id: ClusterId) {
-        self.0.lock().unwrap().remove(&id);
+        let slot = self.slots.lock().unwrap().remove(&id);
+        self.failed.lock().unwrap().remove(&id);
+        if let Some(nats) = slot.and_then(|slot| slot.get().cloned()) {
+            tokio::spawn(async move { nats.close().await });
+        }
+        // Nobody may be listening.
+        let _ = self.changed.send(id);
     }
 
     /// The state of the connection, without making one.
     pub fn link(&self, id: ClusterId) -> Link {
-        let slot = self.0.lock().unwrap().get(&id).cloned();
-        match slot.as_ref().map(|slot| slot.get()) {
-            None => Link::Idle,
-            Some(None) => Link::Connecting,
-            Some(Some(nats)) => nats.link(),
+        let slot = self.slots.lock().unwrap().get(&id).cloned();
+        let failed = self.failed.lock().unwrap().get(&id).cloned();
+        match (slot.as_ref().map(|slot| slot.get()), failed) {
+            (Some(Some(nats)), _) => nats.link(),
+            (_, Some((since, error))) => Link::Lost { since, error },
+            (None, None) => Link::Idle,
+            (Some(None), None) => Link::Connecting,
         }
     }
 }
@@ -128,7 +177,17 @@ impl Backend {
         let made = slot.get_or_try_init(|| async {
             let row = self.cluster_row(id).await?;
             let config = self.whole_config(&row)?;
-            Ok::<_, ApiError>(Arc::new(self.connect(id, config).await?))
+            let connected = self.connect(id, config).await;
+            let mut failed = self.hub.failed.lock().unwrap();
+            match &connected {
+                Ok(_) => drop(failed.remove(&id)),
+                Err(error) => {
+                    let since = failed.get(&id).map_or_else(now, |(since, _)| *since);
+                    failed.insert(id, (since, error.to_string()));
+                }
+            }
+            drop(failed);
+            Ok::<_, ApiError>(Arc::new(connected?))
         });
         made.await.cloned()
     }
@@ -220,12 +279,27 @@ async fn dial(config: &ClusterConfig, auth: &Auth, link: Arc<Mutex<Link>>) -> Re
 }
 
 /// Trusts the authorities in `pem` besides those of the system.
-fn tls(pem: &str) -> Result<async_nats::rustls::ClientConfig> {
-    // Filled in by the area that owns the cluster settings.
-    let _ = pem;
-    Err(ApiError::Unavailable(
-        "Certificates of one's own are not built yet.".into(),
-    ))
+// rustls deprecates its ring provider, which is the one that async-nats is built with.
+#[allow(deprecated)]
+fn tls(pem: &str) -> Result<rustls::ClientConfig> {
+    let invalid = || ApiError::Invalid("These are not certificates in PEM form.".into());
+    let own: Vec<CertificateDer<'_>> = CertificateDer::pem_slice_iter(pem.as_bytes())
+        .collect::<Result<_, _>>()
+        .map_err(|_| invalid())?;
+    if own.is_empty() {
+        return Err(invalid());
+    }
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
+    for certificate in own {
+        roots.add(certificate).map_err(|_| invalid())?;
+    }
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    Ok(rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| ApiError::Internal(error.to_string()))?
+        .with_root_certificates(roots)
+        .with_no_client_auth())
 }
 
 fn follow(link: &Mutex<Link>, event: Event) {

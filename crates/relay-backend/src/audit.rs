@@ -45,11 +45,28 @@ fn target(body: &Value) -> String {
     text.chars().take(300).collect()
 }
 
+/// The name of the cluster a question is about, or nothing.
+#[queries]
+pub(crate) async fn cluster_name(backend: &Backend, body: &str) -> String {
+    let body: Value = serde_json::from_str(body).unwrap_or_default();
+    let Some(cluster) = body.get("cluster").and_then(Value::as_i64) else {
+        return String::new();
+    };
+    let found = backend.store.run(move |db| {
+        clusters()
+            .filter(|c| c.id == cluster)
+            .select(|c| c.name)
+            .optional(db)
+    });
+    found.await.ok().flatten().unwrap_or_default()
+}
+
 #[queries]
 pub(crate) async fn note(
     backend: &Backend,
     who: &Caller,
     name: &str,
+    cluster_name: String,
     body: &str,
     error: Option<&ApiError>,
 ) {
@@ -60,23 +77,17 @@ pub(crate) async fn note(
         Err(_) => return,
     };
     let body: Value = serde_json::from_str(body).unwrap_or_default();
-    let cluster = body.get("cluster").and_then(Value::as_i64).unwrap_or(0);
     let (action, target) = (name.to_owned(), target(&body));
     let error = error.map(ToString::to_string);
     let at_ms = now().0;
     let written = backend.store.run(move |db| {
-        let cluster_name = clusters()
-            .filter(|c| c.id == cluster)
-            .select(|c| c.name)
-            .optional(db)?
-            .unwrap_or_default();
         insert!(AuditRow {
             at_ms,
             user_name,
-            cluster_name,
-            action,
-            target,
-            error
+            cluster_name: cluster_name.clone(),
+            action: action.clone(),
+            target: target.clone(),
+            error: error.clone()
         })
         .run(db)?;
         Ok(())

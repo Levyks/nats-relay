@@ -9,7 +9,9 @@ mod gate;
 mod hub;
 mod live;
 mod ops;
+mod password;
 pub mod schema;
+mod sessions;
 mod store;
 mod vault;
 
@@ -42,6 +44,8 @@ pub struct Inner {
     pub(crate) vault: Vault,
     pub(crate) hub: Hub,
     pub(crate) data_dir: PathBuf,
+    /// Bounds the password hashes at work.
+    pub(crate) hashing: Arc<tokio::sync::Semaphore>,
 }
 
 impl std::ops::Deref for Backend {
@@ -70,16 +74,20 @@ impl Backend {
             vault,
             hub: Hub::default(),
             data_dir: config.data_dir,
+            hashing: Arc::new(tokio::sync::Semaphore::new(password::AT_ONCE)),
         })))
     }
 
     /// Answers the question `name`. `who` is what the transport found out, and never
     /// anything a request says about itself.
     pub async fn call(&self, who: &Caller, name: &str, body: &str) -> Result<String> {
-        let answer = relay_api::dispatch(self, who, name, body).await;
-        if audit::is_noted(name) {
-            audit::note(self, who, name, body, answer.as_ref().err()).await;
+        if !audit::is_noted(name) {
+            return relay_api::dispatch(self, who, name, body).await;
         }
+        // Read before: the cluster may be gone afterwards.
+        let cluster = audit::cluster_name(self, body).await;
+        let answer = relay_api::dispatch(self, who, name, body).await;
+        audit::note(self, who, name, cluster, body, answer.as_ref().err()).await;
         answer
     }
 
