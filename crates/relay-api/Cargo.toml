@@ -1,0 +1,15 @@
+[package]
+name = "relay-api"
+description = "What Relay's screens ask for and what they get, the same on the desktop and over HTTP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true

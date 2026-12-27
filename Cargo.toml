@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["crates/relay-api", "crates/relay-backend", "crates/relay-decode"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[workspace.dependencies]
+relay-api = { path = "crates/relay-api" }
+relay-backend = { path = "crates/relay-backend" }
+relay-decode = { path = "crates/relay-decode" }
+relay-ui = { path = "crates/relay-ui" }
+
+# The 0.6.0 candidate, by path until it is published: branch private/relay-0.6.
+sagui = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui", default-features = false, features = ["icons", "locale-en", "locale-pt-br"] }
+sagui-icons = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui-icons" }
+sagui-charts = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui-charts" }
+sagui-extras = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui-extras" }
+sagui-i18n = { path = "../libs/sagui/.claude/worktrees/relay-0.6/crates/sagui-i18n" }
+
+async-nats = "0.53"
+base64 = "0.22"
+bytes = "1"
+futures-util = "0.3"
+jiff = "0.2"
+queria-sqlite = "=0.2.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1"
+web-time = "1"
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
