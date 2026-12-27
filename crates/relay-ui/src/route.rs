@@ -29,6 +29,8 @@ pub enum Page {
     Connection(String, u64),
     Servers,
     Server(String),
+    /// The connections of the server with this name.
+    ServerConnections(String),
     Streams,
     Stream(String),
     /// The messages of a stream, and the one that is open.
@@ -80,6 +82,7 @@ impl RoutePath for Route {
             Page::Connection(server, cid) => under(&["connections", server, &cid.to_string()]),
             Page::Servers => under(&["servers"]),
             Page::Server(name) => under(&["servers", name]),
+            Page::ServerConnections(name) => under(&["servers", name, "connections"]),
             Page::Streams => under(&["streams"]),
             Page::Stream(name) => under(&["streams", name]),
             Page::Messages(name, None) => under(&["streams", name, "messages"]),
@@ -125,6 +128,7 @@ impl RoutePath for Route {
                     }
                     ["servers"] => Page::Servers,
                     ["servers", name] => Page::Server(name.into()),
+                    ["servers", name, "connections"] => Page::ServerConnections(name.into()),
                     ["streams"] => Page::Streams,
                     ["streams", name] => Page::Stream(name.into()),
                     ["streams", name, "messages"] => Page::Messages(name.into(), None),
@@ -168,6 +172,7 @@ mod tests {
             Page::Connection("NA2B".into(), 847),
             Page::Servers,
             Page::Server(hard.clone()),
+            Page::ServerConnections(hard.clone()),
             Page::Streams,
             Page::Stream(hard.clone()),
             Page::Messages("S".into(), None),

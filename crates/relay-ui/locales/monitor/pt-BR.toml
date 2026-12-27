@@ -1,0 +1,39 @@
+[partial]
+title = "Exibindo dados parciais"
+servers = "{answered} de {all} servidores responderam."
+
+[severity]
+info = "Informação"
+warning = "Aviso"
+danger = "Grave"
+
+[about]
+cluster = "O cluster"
+server = "Servidor {name}"
+connection = "Conexão {name}"
+stream = "Stream {name}"
+consumer = "Consumer {stream} / {name}"
+bucket = "Bucket {name}"
+
+[trouble]
+ack_limit = "Há {limit} mensagens sem confirmação, que é o limite. O NATS não entrega mais nada até que algumas sejam confirmadas."
+backlog = "As mensagens pendentes cresceram durante todo o tempo observado pelo Relay: {pending} agora, cerca de {rate} a mais por segundo."
+replica_behind = "A réplica em {server} está {lag} operações atrasada."
+replica_offline = "A réplica em {server} está fora do ar."
+no_leader = "Não há líder, então nada é aceito até que um seja eleito."
+storage = "O armazenamento está {percent}% cheio: {used} de {limit}."
+slow_consumer = { one = "{count} conexão estava lenta demais e foi derrubada nos últimos cinco minutos.", other = "{count} conexões estavam lentas demais e foram derrubadas nos últimos cinco minutos." }
+unreachable = "Não responde: {error}"
+
+[time]
+seconds = "{count} s"
+minutes = "{count} min"
+hours = "{hours} h {minutes} min"
+days = "{days} d {hours} h"
+utc = "{time} UTC"
+
+[unit]
+per_second = "{value}/s"
+
+[scope]
+only = "Só as conexões da conta {account} são exibidas."

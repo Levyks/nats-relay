@@ -1,0 +1,51 @@
+title = "Visão geral"
+live = "Ao vivo"
+paused = "Pausado"
+interval = "Intervalo"
+failed = "Não foi possível ler a visão geral"
+unknown = "—"
+
+[card]
+servers = "Servidores"
+answering = "Respondendo"
+missing = "{count} sem responder"
+no_source = "Sem dados dos servidores"
+connections = "Conexões"
+subscriptions = { one = "{count} subscription", other = "{count} subscriptions" }
+streams = "Streams"
+messages = { one = "{count} mensagem", other = "{count} mensagens" }
+no_jetstream = "Sem JetStream"
+consumers = "Consumers"
+need = { one = "{count} pede atenção", other = "{count} pedem atenção" }
+fine = "Nenhum problema visto"
+since_open = "Desde que a página foi aberta"
+
+[chart]
+messages = "Mensagens por segundo"
+bytes = "Bytes por segundo"
+inbound = "Entrada"
+outbound = "Saída"
+utc = "Os horários dos gráficos são em UTC."
+empty = "Ainda sem amostras. O Relay as registra enquanto observa o cluster."
+
+[attention]
+title = "Pede atenção"
+none = "Nada do que o Relay consegue ver pede atenção."
+events = "Todos os eventos"
+more = "e mais {count}"
+open = "Abrir"
+since = "há {time}"
+
+[servers]
+title = "Servidores"
+all = "Todos os servidores"
+server = "Servidor"
+version = "Versão"
+cpu = "CPU"
+memory = "Memória"
+connections = "Conexões"
+slow = "Consumidores lentos"
+storage = "Armazenamento JetStream"
+uptime = "No ar há"
+leader = "Líder meta"
+none = "Sem dados dos servidores."

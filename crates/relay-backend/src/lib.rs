@@ -44,6 +44,7 @@ pub struct Inner {
     pub(crate) store: Store,
     pub(crate) vault: Vault,
     pub(crate) hub: Hub,
+    pub(crate) monitors: ops::monitor::Monitors,
     pub(crate) data_dir: PathBuf,
     /// Bounds the password hashes at work.
     pub(crate) hashing: Arc<tokio::sync::Semaphore>,
@@ -76,6 +77,7 @@ impl Backend {
             store,
             vault,
             hub: Hub::default(),
+            monitors: Default::default(),
             data_dir: config.data_dir,
             hashing: Arc::new(tokio::sync::Semaphore::new(password::AT_ONCE)),
             #[cfg(feature = "testing")]
