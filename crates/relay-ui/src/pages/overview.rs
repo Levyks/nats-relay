@@ -1,7 +1,7 @@
 //! What is healthy, how much goes through and what needs a look.
 
 use crate::monitor_parts as parts;
-use crate::parts::{CARD_END, inset, page, title_row};
+use crate::parts::{CARD_END, inset, offset_minutes, page, title_row, zone_name};
 use crate::{Page, Relay, Route};
 use relay_api::monitor::{Overview, OverviewGet, Problem, RateHistory, Sample, Server};
 use relay_api::{ClusterId, Listen, LiveEvent};
@@ -312,6 +312,7 @@ fn charts(
                         .area()
                         .legend()
                         .format_value(written)
+                        .utc_offset(offset_minutes(parts::now()))
                         .accessible_label(title)
                         .height(180.0),
                 ),
@@ -323,10 +324,14 @@ fn charts(
     let charts = uniform_grid((chart(t.chart.messages, false), chart(t.chart.bytes, true)))
         .min_column_width(360.0)
         .gap(16);
-    // The chart knows no time zone of the user.
-    col![charts, text(t.chart.utc).caption().muted()]
-        .gap(6)
-        .stretch()
+    col![
+        charts,
+        text(t.chart.zone(zone_name(parts::now())))
+            .caption()
+            .muted()
+    ]
+    .gap(6)
+    .stretch()
 }
 
 fn attention(relay: Relay, cluster: ClusterId, overview: RwSignal<Option<Overview>>) -> impl View {

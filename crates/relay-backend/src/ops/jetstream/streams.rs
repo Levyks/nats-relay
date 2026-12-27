@@ -87,10 +87,11 @@ fn check(config: &StreamConfig, mirrors: bool) -> Result<()> {
 }
 
 impl Handle<StreamList> for Backend {
-    async fn handle(&self, _: &Caller, op: StreamList) -> Result<Vec<Stream>> {
+    async fn handle(&self, _: &Caller, op: StreamList) -> Result<StreamPage> {
         let nats = self.js(op.cluster).await?;
-        let all = api::pages(&nats, "STREAM.LIST", "streams").await?;
-        Ok(all.iter().map(from_info).collect())
+        let (all, more) = api::pages(&nats, "STREAM.LIST", "streams").await?;
+        let rows = all.iter().map(from_info).collect();
+        Ok(StreamPage { rows, more })
     }
 }
 

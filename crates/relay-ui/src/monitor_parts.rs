@@ -1,6 +1,6 @@
 //! What the pages about the state of a cluster say in the same way.
 
-use crate::{Page, Relay, Route};
+use crate::{Page, Relay, Route, StreamTab};
 use relay_api::monitor::{Problem, ScopeGet, Severity, Subject, Trouble};
 use relay_api::{ClusterId, Time};
 use sagui::prelude::*;
@@ -58,14 +58,16 @@ pub(crate) fn lasted(since: Time) -> String {
     }
 }
 
-/// The time of day. Relay knows no time zone here, so it says UTC.
+/// The time of day, as the language writes it.
 pub(crate) fn clock(relay: Relay, at: Time) -> String {
-    let seconds = (at.0 / 1000).rem_euclid(86400) as u32;
-    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let (h, m, s) = crate::parts::time_of_day(at);
     let time = relay
         .locale
-        .with(|l| l.formats().format_time(h as u8, m as u8, Some(s as u8)));
-    translations().time.utc(time).get()
+        .with(|l| l.formats().format_time(h, m, Some(s)));
+    translations()
+        .time
+        .zoned(time, crate::parts::zone_name(at))
+        .get()
 }
 
 /// That some servers did not answer, with the reason of each. Nothing when all did.
@@ -134,7 +136,7 @@ pub(crate) fn page_of(subject: &Subject) -> Option<Page> {
         Subject::Cluster => return None,
         Subject::Server { name, .. } => Page::Server(name.clone()),
         Subject::Connection { server, cid, .. } => Page::Connection(server.clone(), *cid),
-        Subject::Stream { name } => Page::Stream(name.clone()),
+        Subject::Stream { name } => Page::Stream(name.clone(), StreamTab::Overview),
         Subject::Consumer { stream, name } => Page::Consumer(stream.clone(), name.clone()),
         Subject::Bucket { name } => Page::Bucket(name.clone(), None),
     })

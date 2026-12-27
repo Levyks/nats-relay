@@ -1,4 +1,5 @@
 [list]
+cut = "Só os primeiros {count} consumers são mostrados. Há mais."
 title = "Consumers"
 subtitle = "Quem lê os streams, e com quanto atraso."
 filter = "Filtrar consumers"

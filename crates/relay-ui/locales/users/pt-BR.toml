@@ -36,7 +36,7 @@ none = "No desktop ninguém entra com senha, então não há usuários aqui."
 [audit]
 title = "Registro de auditoria"
 subtitle = "O que foi alterado pelo Relay. Mensagens e valores nunca são registrados."
-time = "Hora (UTC)"
+time = "Hora"
 user = "Usuário"
 cluster = "Cluster"
 action = "Ação"

@@ -2,8 +2,8 @@
 
 use super::cli::{self, Sent, Shell};
 use crate::Relay;
-use crate::parts::{CARD_END, confirm, failure, inset, kept, page, panel, title_row, utc};
-use crate::payload::payload_view;
+use crate::parts::{CARD_END, confirm, date_time, failure, inset, kept, page, panel, title_row};
+use crate::payload::{Note, payload_view};
 use relay_api::messages::{Reply, needs_manage, *};
 use relay_api::{ApiError, ClusterId, Level};
 use sagui::prelude::*;
@@ -97,8 +97,8 @@ impl Lab {
             .update(|all| all.push(Header { id, name, value }));
     }
 
-    fn load(self, saved: &SavedDraft) {
-        let draft = &saved.draft;
+    /// Puts a draft into the editor.
+    fn fill(self, draft: &Draft) {
         self.subject.set(draft.subject.clone());
         self.body.set(draft.body.clone());
         self.headers.set(Vec::new());
@@ -115,6 +115,10 @@ impl Lab {
                 As::Protobuf
             }
         });
+    }
+
+    fn load(self, saved: &SavedDraft) {
+        self.fill(&saved.draft);
         let mine = self.relay.me.with_untracked(|me| {
             me.as_ref().is_some_and(|me| {
                 me.user
@@ -149,6 +153,15 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         kept: signal(None),
         as_request: signal(false),
     };
+    // A message that was brought here from another page.
+    let mut brought = None;
+    if let Some((of, seed)) = relay.seed.get_untracked()
+        && of == cluster
+    {
+        relay.seed.set(None);
+        lab.fill(&seed.draft);
+        brought = seed.note;
+    }
     let drafts = load(move || relay.call(DraftList { cluster }));
     let title = move || {
         col![
@@ -248,6 +261,11 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
                 .muted()
                 .wrap()
             ),
+            match brought {
+                Some(Note::Unknown) => info_bar(t.brought_unknown).warning().boxed(),
+                Some(Note::Batch) => info_bar(t.brought_batch).warning().boxed(),
+                None => row![].boxed(),
+            },
             text_input(lab.subject)
                 .label(t.subject)
                 .placeholder("orders.new"),
@@ -712,7 +730,7 @@ fn saved_drafts(lab: Lab, drafts: Load<Vec<SavedDraft>>) -> impl View {
         .id("shared")
         .width(130.0)
         .hide_below(480),
-        Column::computed(t.changed, |d: &SavedDraft| utc(d.changed))
+        Column::computed(t.changed, |d: &SavedDraft| date_time(d.changed))
             .id("changed")
             .width(210.0)
             .hide_below(720),

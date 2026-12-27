@@ -6,7 +6,7 @@ use relay_api::live::{SocketAsk, SocketEvent};
 use relay_api::{ApiError, Listen, LiveEvent};
 use relay_ui::Sink;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -41,6 +41,10 @@ struct State {
     /// How long to wait before the next try; 0 after a connection that held.
     wait: i32,
     waiting: bool,
+    /// Whether the socket that is open, or the last one, ever got through.
+    through: bool,
+    /// Who listened when a socket was lost, and has to be told once it is back.
+    cut_off: BTreeSet<u64>,
     signed_out: SignedOut,
 }
 
@@ -104,8 +108,10 @@ impl Live {
         if let Some(open) = &state.open {
             send(&open.socket, &SocketAsk::Stop { id });
         }
+        state.cut_off.remove(&id);
         if state.listeners.is_empty() {
             state.open = None;
+            state.through = false;
         }
     }
 
@@ -113,6 +119,8 @@ impl Live {
     pub fn close(&self) {
         let mut state = self.0.borrow_mut();
         state.listeners.clear();
+        state.cut_off.clear();
+        state.through = false;
         state.open = None;
         state.wait = 0;
     }
@@ -150,12 +158,26 @@ impl Live {
     }
 
     fn opened(&self) {
-        let mut state = self.0.borrow_mut();
-        state.wait = 0;
-        if let Some(open) = &state.open {
-            for (id, (what, _)) in &state.listeners {
-                let what = what.clone();
-                send(&open.socket, &SocketAsk::Listen { id: *id, what });
+        let told: Vec<(u64, Rc<Sink>)> = {
+            let mut state = self.0.borrow_mut();
+            state.wait = 0;
+            state.through = true;
+            if let Some(open) = &state.open {
+                for (id, (what, _)) in &state.listeners {
+                    let what = what.clone();
+                    send(&open.socket, &SocketAsk::Listen { id: *id, what });
+                }
+            }
+            let cut_off = std::mem::take(&mut state.cut_off);
+            cut_off
+                .into_iter()
+                .filter_map(|id| Some((id, state.listeners.get(&id)?.1.clone())))
+                .collect()
+        };
+        // Not borrowed while the screens are told: they may stop listening.
+        for (id, sink) in told {
+            if !sink(LiveEvent::Interrupted) {
+                self.stop(id);
             }
         }
     }
@@ -182,6 +204,11 @@ impl Live {
             // Not dropped here: this runs inside one of its own closures.
             let gone = state.open.take();
             wasm_bindgen_futures::spawn_local(async move { drop(gone) });
+            // A socket that never got through had nothing to lose.
+            if std::mem::take(&mut state.through) {
+                let listening: Vec<u64> = state.listeners.keys().copied().collect();
+                state.cut_off.extend(listening);
+            }
             if state.listeners.is_empty() || state.waiting {
                 return;
             }

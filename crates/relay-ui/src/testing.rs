@@ -8,6 +8,12 @@ use std::rc::Rc;
 
 type Answer = Box<dyn Fn(&str) -> Result<String, ApiError>>;
 
+/// Tells times as in the zone of this name on this thread, `UTC` or
+/// `America/Sao_Paulo`, rather than as on the computer that runs the test.
+pub fn time_zone(name: &str) {
+    crate::parts::test_zone(name);
+}
+
 /// Answers at once. A question without an answer fails with its name.
 #[derive(Clone, Default)]
 pub struct Fake {

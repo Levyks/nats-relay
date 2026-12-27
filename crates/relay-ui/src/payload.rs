@@ -1,7 +1,9 @@
 //! A message body on screen, the same wherever one is shown.
 
+use crate::Relay;
 use crate::parts::under_tabs;
-use relay_api::messages::{Payload, Reading, Step};
+use relay_api::ClusterId;
+use relay_api::messages::{Draft, Encoding, Payload, Reading, Step};
 use sagui::prelude::*;
 use sagui_extras::hex_view;
 use std::fmt::Write as _;
@@ -12,9 +14,90 @@ sagui_i18n::load! {
     pt_br: "locales/payload/pt-BR.toml",
 }
 
+/// What the Message lab starts with.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Seed {
+    pub draft: Draft,
+    /// What the draft could not carry as it was.
+    pub note: Option<Note>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Note {
+    /// Fields that the schema does not know are not in the JSON.
+    Unknown,
+    /// Several messages in one body cannot be written as one, so it is bytes.
+    Batch,
+}
+
+/// The message as a draft: JSON as text, Protobuf as JSON with its type, and
+/// anything else as base64. `None` where only a part of the body is here.
+pub(crate) fn seed(subject: &str, headers: &[(String, String)], payload: &Payload) -> Option<Seed> {
+    if payload.is_cut() {
+        return None;
+    }
+    let base64 = || {
+        let text = serde_json::to_value(&payload.bytes);
+        let text = text.ok().and_then(|v| v.as_str().map(str::to_owned));
+        (text.unwrap_or_default(), Encoding::Base64, None)
+    };
+    let (body, encoding, note) = match &payload.read {
+        Reading::Empty => (String::new(), Encoding::Text, None),
+        Reading::Json { text } => (text.clone(), Encoding::Text, None),
+        Reading::Protobuf {
+            type_name,
+            messages,
+            unknown_fields,
+        } => match &messages[..] {
+            // A shortened text would send something else.
+            [message] if payload.steps.iter().all(|s| s.what != "cut") => {
+                let type_name = type_name.clone();
+                let note = unknown_fields.then_some(Note::Unknown);
+                (message.clone(), Encoding::Protobuf { type_name }, note)
+            }
+            _ => {
+                let (body, encoding, _) = base64();
+                (body, encoding, Some(Note::Batch))
+            }
+        },
+        _ => base64(),
+    };
+    Some(Seed {
+        draft: Draft {
+            subject: subject.to_owned(),
+            headers: headers.to_vec(),
+            body,
+            encoding,
+        },
+        note,
+    })
+}
+
+/// "Open in Message lab" for a message that is on screen.
+pub(crate) fn to_lab(
+    relay: Relay,
+    cluster: ClusterId,
+    subject: &str,
+    headers: &[(String, String)],
+    payload: &Payload,
+) -> AnyView {
+    let t = translations().lab;
+    let open = button(t.open).icon(sagui_icons::SQUARE_TERMINAL);
+    match seed(subject, headers, payload) {
+        Some(seed) => open
+            .on_click(move || relay.open_in_lab(cluster, seed.clone()))
+            .boxed(),
+        None => col![
+            row![open.enabled(false)],
+            text(t.too_large).caption().muted().wrap()
+        ]
+        .gap(4)
+        .stretch()
+        .boxed(),
+    }
+}
+
 /// Shows a body as it was read, with its bytes and how it was read a tab away.
-// The pages that list messages show their bodies with it.
-#[allow(dead_code)]
 pub fn payload_view(payload: Payload) -> impl View {
     let t = translations().body;
     let payload = Rc::new(payload);

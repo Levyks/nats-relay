@@ -20,6 +20,7 @@ dropped = "{count} left out"
 held = "Paused: {count} waiting"
 new = { one = "{count} new message", other = "{count} new messages" }
 time = "Time"
+time_in = "Time ({zone})"
 subject = "Subject"
 size = "Size"
 body = "Body"

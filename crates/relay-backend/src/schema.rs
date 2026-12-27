@@ -63,6 +63,18 @@ pub struct Grant {
     pub level: String,
 }
 
+#[table("preferences")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preference {
+    #[key]
+    #[default]
+    pub id: i64,
+    #[belongs_to(User)]
+    pub user_id: Option<i64>,
+    pub theme: Option<String>,
+    pub language: Option<String>,
+}
+
 #[table("profiles")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {
@@ -123,6 +135,7 @@ pub const TABLES: &[&queria_sqlite::TableInfo] = &[
     Cluster::TABLE,
     Draft::TABLE,
     Grant::TABLE,
+    Preference::TABLE,
     Profile::TABLE,
     Schema::TABLE,
     Session::TABLE,
@@ -130,5 +143,7 @@ pub const TABLES: &[&queria_sqlite::TableInfo] = &[
 ];
 
 /// The files in the migrations folder, for `migrate`.
-pub const MIGRATIONS: &[queria_sqlite::Migration<'static>] =
-    queria_sqlite::migrations!["../migrations/V1__first.sql",];
+pub const MIGRATIONS: &[queria_sqlite::Migration<'static>] = queria_sqlite::migrations![
+    "../migrations/V1__first.sql",
+    "../migrations/V2__preferences.sql",
+];

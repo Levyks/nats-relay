@@ -6,9 +6,50 @@ use crate::{Backend, now};
 use queria_sqlite::prelude::*;
 use relay_api::{ApiError, Caller};
 use serde_json::Value;
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// How often a failed sign-in of one name from one address is written down.
+const AGAIN: Duration = Duration::from_secs(60);
+/// The names and addresses that are remembered for that.
+const REMEMBERED: usize = 10_000;
+/// The characters of a name that somebody typed to sign in.
+const NAME: usize = 64;
+
+/// When each name and address last failed.
+#[derive(Default)]
+pub(crate) struct Failures(Mutex<HashMap<(String, IpAddr), Instant>>);
+
+impl Failures {
+    /// Whether this failure is to be written down. A full table takes no more, so
+    /// that a flood of new names fills neither it nor the log.
+    fn first(&self, name: &str, from: IpAddr, now: Instant) -> bool {
+        let mut seen = self.0.lock().unwrap();
+        let key = (name.to_lowercase(), from);
+        if seen.get(&key).is_some_and(|at| now - *at < AGAIN) {
+            return false;
+        }
+        if seen.len() >= REMEMBERED {
+            seen.retain(|_, at| now - *at < AGAIN);
+            if seen.len() >= REMEMBERED {
+                return false;
+            }
+        }
+        seen.insert(key, now);
+        true
+    }
+}
 
 /// Changes that are the user's own affair, and are not written down.
-const PRIVATE: &[&str] = &["DraftSave", "DraftDelete", "CallImport", "CallsClear"];
+const PRIVATE: &[&str] = &[
+    "DraftSave",
+    "DraftDelete",
+    "CallImport",
+    "CallsClear",
+    "PreferencesSet",
+];
 
 /// Questions that change something, by the verbs in their names.
 pub(crate) fn is_noted(name: &str) -> bool {
@@ -16,7 +57,10 @@ pub(crate) fn is_noted(name: &str) -> bool {
         "Save", "Set", "Delete", "Create", "Update", "Purge", "Pause", "Put", "Add", "Change",
         "Forget", "Publish", "Request", "Restore",
     ];
-    !PRIVATE.contains(&name) && VERBS.iter().any(|verb| name.contains(verb))
+    // Only of a question that there is: a name is whatever a request says.
+    relay_api::is_op(name)
+        && !PRIVATE.contains(&name)
+        && VERBS.iter().any(|verb| name.contains(verb))
 }
 
 /// What was changed, from the fields that name things. Bodies, values and secrets
@@ -79,11 +123,24 @@ pub(crate) async fn note(
     let body: Value = serde_json::from_str(body).unwrap_or_default();
     let (action, target) = (name.to_owned(), target(&body));
     let error = error.map(ToString::to_string);
+    write(backend, user_name, cluster_name, action, target, error).await;
+}
+
+/// Puts one entry in the log.
+#[queries]
+pub(crate) async fn write(
+    backend: &Backend,
+    user_name: String,
+    cluster_name: String,
+    action: String,
+    target: String,
+    error: Option<String>,
+) {
     let at_ms = now().0;
     let written = backend.store.run(move |db| {
         insert!(AuditRow {
             at_ms,
-            user_name,
+            user_name: user_name.clone(),
             cluster_name: cluster_name.clone(),
             action: action.clone(),
             target: target.clone(),
@@ -94,6 +151,27 @@ pub(crate) async fn note(
     });
     if let Err(error) = written.await {
         tracing::error!(%error, "the audit log");
+    }
+}
+
+impl Backend {
+    /// Writes down that somebody tried to sign in from `address`, and why they could
+    /// not. `network` is what failures are counted by, so that one host with many
+    /// addresses is one.
+    pub async fn note_sign_in(
+        &self,
+        name: &str,
+        address: IpAddr,
+        network: IpAddr,
+        error: Option<&ApiError>,
+    ) {
+        let name: String = name.trim().chars().take(NAME).collect();
+        if error.is_some() && !self.failures.first(&name, network, Instant::now()) {
+            return;
+        }
+        let error = error.map(ToString::to_string);
+        let target = address.to_string();
+        write(self, name, String::new(), "SignIn".into(), target, error).await;
     }
 }
 
@@ -113,6 +191,73 @@ mod tests {
             "draft": { "subject": "orders.new", "body": "hunter2" },
         });
         assert_eq!(target(&body), "FLAGS / beta / prod / orders.new");
+    }
+
+    #[test]
+    fn only_questions_that_there_are_are_noted() {
+        assert!(is_noted("StreamPurge"));
+        for made_up in ["DeleteEverything", "Set", "", "SignIn"] {
+            assert!(!is_noted(made_up), "{made_up}");
+        }
+    }
+
+    #[test]
+    fn a_flood_of_failures_is_written_once_a_minute_for_each() {
+        let failures = Failures::default();
+        let (a, b) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        let now = Instant::now();
+        assert!(failures.first("ann", a, now));
+        assert!(!failures.first("Ann", a, now + AGAIN / 2));
+        assert!(failures.first("ann", b, now));
+        assert!(failures.first("bob", a, now));
+        assert!(failures.first("ann", a, now + AGAIN));
+        for i in 0..REMEMBERED + 10 {
+            failures.first(&format!("name{i}"), a, now + AGAIN);
+        }
+        assert!(failures.0.lock().unwrap().len() <= REMEMBERED);
+    }
+
+    #[tokio::test]
+    #[queries]
+    async fn the_log_keeps_the_newest_entries() {
+        let (backend, _dir) = crate::tests::backend().await;
+        write(
+            &backend,
+            "a".into(),
+            String::new(),
+            "A".into(),
+            String::new(),
+            None,
+        )
+        .await;
+        backend
+            .store
+            .run(|db| {
+                insert!(AuditRow {
+                    id: 100_001,
+                    at_ms: 0,
+                    user_name: "b",
+                    cluster_name: "",
+                    action: "B",
+                    target: "",
+                    error: None
+                })
+                .run(db)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let kept = backend
+            .store
+            .run(|db| {
+                crate::schema::audit()
+                    .everything()
+                    .select(|a| a.action)
+                    .to_vec(db)
+            })
+            .await
+            .unwrap();
+        assert_eq!(kept, ["B"]);
     }
 
     #[test]

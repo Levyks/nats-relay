@@ -73,18 +73,26 @@ async fn by_subsz(
             ..Ask::default()
         };
         let answers = ask(nats, Endpoint::Connz, &options, Some(&server), 1).await;
+        // `None` is that nothing is known. `Some(None)` is that the server answered
+        // and has no client of this number.
         let row = answers.ok().and_then(|a| {
             let (.., value) = a.values.into_iter().next()?;
-            parse::list(&value, "connections").first().cloned()
+            Some(parse::list(&value, "connections").first().cloned())
         });
         ((server, cid), row)
     });
     let connections: HashMap<_, _> = stream::iter(lookups).buffer_unordered(16).collect().await;
     let mut found = Vec::new();
     for (server, cid, sub, sure) in matches {
-        let row = connections
+        let looked_up = connections
             .get(&(server.clone(), cid))
             .and_then(Option::as_ref);
+        // A subscription without a client is the server's own: that of a stream,
+        // which is listed with the streams.
+        if matches!(looked_up, Some(None)) {
+            continue;
+        }
+        let row = looked_up.and_then(Option::as_ref);
         let of = row
             .map(|row| parse::text(row, "account"))
             .unwrap_or_default();

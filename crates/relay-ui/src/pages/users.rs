@@ -1,7 +1,6 @@
 //! Who may sign in, and what was done through Relay.
 
 use crate::{Relay, parts};
-use relay_api::Time;
 use relay_api::access::{AuditEntry, AuditPage, User, UserDelete, UserId, UserList, UserSave};
 use sagui::prelude::*;
 
@@ -12,28 +11,6 @@ sagui_i18n::load! {
 
 /// Entries of the audit log asked for at once.
 const PAGE: u32 = 100;
-
-/// The day and the time, in UTC.
-fn utc(time: Time) -> String {
-    let seconds = time.0.div_euclid(1000);
-    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    // Days to a date of the Gregorian calendar, after Howard Hinnant.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year}-{month:02}-{day:02} {:02}:{:02}:{:02}",
-        rest / 3600,
-        rest / 60 % 60,
-        rest % 60
-    )
-}
 
 fn role(user: &User) -> String {
     let t = translations();
@@ -281,9 +258,9 @@ pub(crate) fn audit(relay: Relay) -> impl View {
     // The desktop has one person, so a column of users would say nothing.
     let signs_in = relay.transport_signs_in();
     let mut columns = vec![
-        Column::computed(t.audit.time, |e: &AuditEntry| utc(e.at))
+        Column::computed(t.audit.time, |e: &AuditEntry| parts::date_time(e.at))
             .id("time")
-            .width(170),
+            .width(200),
         Column::text(t.audit.action, |e: &AuditEntry| &e.action).id("action"),
         Column::text(t.audit.cluster, |e: &AuditEntry| &e.cluster)
             .id("cluster")
@@ -351,16 +328,4 @@ pub(crate) fn audit(relay: Relay) -> impl View {
         .spacing(12),
     )
     .padding(Insets::uniform_xy(28.0, 24.0))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_time_reads_as_its_date() {
-        assert_eq!(utc(Time(0)), "1970-01-01 00:00:00");
-        assert_eq!(utc(Time(951_827_696_000)), "2000-02-29 12:34:56");
-        assert_eq!(utc(Time(1_798_329_599_000)), "2026-12-26 23:59:59");
-    }
 }

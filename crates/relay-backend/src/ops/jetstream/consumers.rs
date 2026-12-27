@@ -50,10 +50,11 @@ async fn info(nats: &Nats, stream: &str, consumer: &str) -> Result<Value> {
     ask(nats, &subject("INFO", stream, consumer)?, &json!({})).await
 }
 
-async fn of_stream(nats: &Nats, stream: &str) -> Result<Vec<Consumer>> {
+async fn of_stream(nats: &Nats, stream: &str) -> Result<ConsumerPage> {
     let stream = api::name("stream", stream)?;
-    let all = api::pages(nats, &format!("CONSUMER.LIST.{stream}"), "consumers").await?;
-    Ok(all.iter().map(from_info).collect())
+    let (all, more) = api::pages(nats, &format!("CONSUMER.LIST.{stream}"), "consumers").await?;
+    let rows = all.iter().map(from_info).collect();
+    Ok(ConsumerPage { rows, more })
 }
 
 fn check(config: &ConsumerConfig) -> Result<()> {
@@ -70,36 +71,40 @@ fn check(config: &ConsumerConfig) -> Result<()> {
 }
 
 impl Handle<ConsumerList> for Backend {
-    async fn handle(&self, _: &Caller, op: ConsumerList) -> Result<Vec<Consumer>> {
+    async fn handle(&self, _: &Caller, op: ConsumerList) -> Result<ConsumerPage> {
         let nats = self.js(op.cluster).await?;
         if let Some(stream) = &op.stream {
             return of_stream(&nats, stream).await;
         }
-        let names: Vec<String> = api::pages(&nats, "STREAM.LIST", "streams")
-            .await?
+        let (streams, mut more) = api::pages(&nats, "STREAM.LIST", "streams").await?;
+        let names: Vec<String> = streams
             .iter()
             .filter(|s| s["state"]["consumer_count"].as_u64() != Some(0))
             .filter_map(|s| s["config"]["name"].as_str().map(str::to_owned))
             .collect();
         let nats = &nats;
-        let mut lists = stream::iter(names)
+        let lists = stream::iter(names)
             .map(|name| async move {
                 match of_stream(nats, &name).await {
                     // Deleted since the streams were listed.
-                    Err(ApiError::NotFound(_)) => Ok(Vec::new()),
+                    Err(ApiError::NotFound(_)) => Ok(ConsumerPage::default()),
                     other => other,
                 }
             })
             .buffered(AT_ONCE);
-        let mut all = Vec::new();
+        let mut rows = Vec::new();
+        let mut lists = std::pin::pin!(lists);
         while let Some(list) = lists.try_next().await? {
-            all.extend(list);
-            if all.len() >= api::MOST_LISTED {
-                all.truncate(api::MOST_LISTED);
+            more |= list.more;
+            rows.extend(list.rows);
+            if rows.len() >= api::MOST_LISTED {
+                // Full: whatever another stream still has is left out.
+                more |= rows.len() > api::MOST_LISTED || lists.try_next().await?.is_some();
+                rows.truncate(api::MOST_LISTED);
                 break;
             }
         }
-        Ok(all)
+        Ok(ConsumerPage { rows, more })
     }
 }
 

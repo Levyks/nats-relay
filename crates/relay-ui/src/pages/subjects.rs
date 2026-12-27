@@ -1,5 +1,6 @@
 //! Who gets a message on a subject, and the subjects that are known.
 
+use crate::StreamTab;
 use crate::parts::{page, title_row};
 use crate::{Page, Relay, Route};
 use relay_api::ClusterId;
@@ -149,7 +150,10 @@ fn groups(relay: Relay, cluster: ClusterId, reach: &Reach) -> impl View + use<> 
     });
     let streams = reach.streams.iter().take(LISTED).map(|(name, pattern)| {
         col![
-            page_link(name.clone(), Page::Stream(name.clone())),
+            page_link(
+                name.clone(),
+                Page::Stream(name.clone(), StreamTab::Overview)
+            ),
             text(pattern.clone()).caption().muted().wrap(),
         ]
         .gap(2)

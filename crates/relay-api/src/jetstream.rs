@@ -151,6 +151,22 @@ pub struct Consumer {
     pub replicas: Vec<Replica>,
 }
 
+/// The streams of a cluster, or the first of them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct StreamPage {
+    pub rows: Vec<Stream>,
+    /// The list stops at a limit and NATS has more.
+    pub more: bool,
+}
+
+/// Consumers, or the first of them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ConsumerPage {
+    pub rows: Vec<Consumer>,
+    /// The list stops at a limit and NATS has more.
+    pub more: bool,
+}
+
 /// Where to start reading a stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "at", rename_all = "snake_case")]
@@ -204,7 +220,7 @@ pub struct StoredMessage {
 }
 
 crate::op::ops! {
-    StreamList { cluster: ClusterId } -> Vec<Stream>, View;
+    StreamList { cluster: ClusterId } -> StreamPage, View;
     StreamGet { cluster: ClusterId, stream: String } -> Stream, View;
     /// Configuration and state as NATS sends them, as JSON.
     StreamRaw { cluster: ClusterId, stream: String } -> String, View;
@@ -242,7 +258,7 @@ crate::op::ops! {
     MessageBody { cluster: ClusterId, stream: String, seq: u64 } -> Blob, View;
 
     /// Of one stream, or of all.
-    ConsumerList { cluster: ClusterId, stream: Option<String> } -> Vec<Consumer>, View;
+    ConsumerList { cluster: ClusterId, stream: Option<String> } -> ConsumerPage, View;
     ConsumerGet { cluster: ClusterId, stream: String, consumer: String } -> Consumer, View;
     ConsumerRaw { cluster: ClusterId, stream: String, consumer: String } -> String, View;
     ConsumerCreate { cluster: ClusterId, stream: String, config: ConsumerConfig } -> (), Manage;

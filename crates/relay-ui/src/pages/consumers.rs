@@ -1,11 +1,11 @@
 //! All consumers of a cluster, and the page of one.
 
 use crate::pages::streams::{
-    ago, cancel_word, confirm, count, failure, gone, kept, maybe, no_limit, now, replica_list,
-    span, utc,
+    ago, cancel_word, confirm, count, date_time, failure, gone, kept, maybe, no_limit, now,
+    replica_list, span,
 };
 use crate::parts::{CARD_END, page, panel, title_row, trail};
-use crate::{Page, Relay, Route};
+use crate::{Page, Relay, Route, StreamTab};
 use relay_api::jetstream::*;
 use relay_api::{ClusterId, Level, Time};
 use sagui::prelude::detail as fact;
@@ -178,7 +178,7 @@ fn listing(
     relay: Relay,
     cluster: ClusterId,
     stream: Option<String>,
-) -> (Load<Vec<Consumer>>, RwSignal<Vec<Consumer>>) {
+) -> (Load<ConsumerPage>, RwSignal<Vec<Consumer>>, RwSignal<bool>) {
     let data = load(move || {
         relay.call(ConsumerList {
             cluster,
@@ -187,17 +187,29 @@ fn listing(
     })
     .every(Duration::from_secs(5));
     let rows = signal(Vec::new());
+    let more = signal(false);
     Effect::new(move || {
         if let Some(all) = data.value() {
-            rows.set_if_changed(all);
+            rows.set_if_changed(all.rows);
+            more.set_if_changed(all.more);
         }
     });
-    (data, rows)
+    (data, rows, more)
+}
+
+/// That the list stops at a limit.
+fn cut_list(relay: Relay, rows: RwSignal<Vec<Consumer>>, more: RwSignal<bool>) -> impl View {
+    let t = translations().list;
+    show(
+        more,
+        border(info_bar(move || t.cut(count(relay, rows.with(Vec::len) as u64)).get()).warning())
+            .padding(Insets::uniform(12.0)),
+    )
 }
 
 pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
     let t = translations().list;
-    let (data, rows) = listing(relay, cluster, None);
+    let (data, rows, more) = listing(relay, cluster, None);
     let query = signal(String::new());
     let title = move || col![text(t.title).title(), text(t.subtitle).muted().wrap()].gap(4);
     let heading = move || {
@@ -215,7 +227,11 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
             .accessible_label(t.filter)
             .width(220.0)
     };
-    let table = consumer_table(relay, cluster, rows, query, true);
+    let table = col![
+        cut_list(relay, rows, more),
+        consumer_table(relay, cluster, rows, query, true)
+    ]
+    .stretch();
     let content = col![title(), panel(heading, filter, table)]
         .gap(20)
         .stretch();
@@ -225,7 +241,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
 /// The consumers tab of a stream.
 pub(crate) fn of_stream(relay: Relay, cluster: ClusterId, stream: String) -> impl View {
     let t = translations().list;
-    let (data, rows) = listing(relay, cluster, Some(stream.clone()));
+    let (data, rows, more) = listing(relay, cluster, Some(stream.clone()));
     let creating = signal(false);
     let toasts = relay.toasts;
     let content = col![
@@ -237,6 +253,7 @@ pub(crate) fn of_stream(relay: Relay, cluster: ClusterId, stream: String) -> imp
                     .on_click(move || creating.set(true))
             ],
         ),
+        cut_list(relay, rows, more),
         consumer_table(relay, cluster, rows, signal(String::new()), false),
     ]
     .gap(12)
@@ -282,7 +299,8 @@ fn notes(relay: Relay, c: &Consumer) -> Vec<Note> {
                     Some(t.unbound_guess.get()),
                 ),
                 Trouble::Paused => (
-                    t.paused(utc(c.paused_until.unwrap_or_default())).get(),
+                    t.paused(date_time(c.paused_until.unwrap_or_default()))
+                        .get(),
                     None,
                 ),
                 Trouble::NoLeader => (t.no_leader.get(), None),
@@ -430,9 +448,8 @@ fn whole(one: One, trend: RwSignal<Vec<f64>>) -> impl View {
                 text(name.clone()).title().wrap(),
                 row![
                     text(t.stream).muted(),
-                    button(stream.clone())
-                        .link()
-                        .on_click(move || relay.open(cluster, Page::Stream(stream.clone()))),
+                    button(stream.clone()).link().on_click(move || relay
+                        .open(cluster, Page::Stream(stream.clone(), StreamTab::Overview))),
                 ]
                 .gap(6)
                 .align(Alignment::Center),
@@ -506,7 +523,7 @@ fn whole(one: One, trend: RwSignal<Vec<f64>>) -> impl View {
         .item(fact(t.ack_floor, read(|r, c| count(r, c.ack_floor_seq))))
         .item(fact(t.last_delivered, read(|_, c| ago(c.last_delivered))))
         .item(fact(t.last_ack, read(|_, c| ago(c.last_ack))))
-        .item(fact(t.created, read(|_, c| utc(c.created))))
+        .item(fact(t.created, read(|_, c| date_time(c.created))))
         .lines();
     let settings = memo(move || consumer.with(|c| c.as_ref().map(|c| c.config.clone())));
     let config = dyn_view(
@@ -626,7 +643,7 @@ fn deliver_name(deliver: DeliverPolicy) -> String {
     let word = deliver_word(deliver_kind(deliver));
     match deliver {
         DeliverPolicy::Sequence { seq } => format!("{word} {seq}"),
-        DeliverPolicy::Time { at } => format!("{word} {}", utc(at)),
+        DeliverPolicy::Time { at } => format!("{word} {}", date_time(at)),
         _ => word,
     }
 }

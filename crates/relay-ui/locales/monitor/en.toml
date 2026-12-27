@@ -30,7 +30,7 @@ seconds = "{count} s"
 minutes = "{count} min"
 hours = "{hours} h {minutes} min"
 days = "{days} d {hours} h"
-utc = "{time} UTC"
+zoned = "{time} {zone}"
 
 [unit]
 per_second = "{value}/s"

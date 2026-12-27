@@ -1,8 +1,9 @@
 //! What all screens share.
 
 use crate::client::{Client, Reply};
+use crate::payload::Seed;
 use crate::{Page, Route, languages};
-use relay_api::access::Me;
+use relay_api::access::{Language, Me, Preferences, PreferencesSet, ThemeChoice};
 use relay_api::clusters::Cluster;
 use relay_api::{ClusterId, Level, Listen, LiveEvent, Op};
 use sagui::localization::Localization;
@@ -27,6 +28,8 @@ pub struct Relay {
     pub clusters_changed: RwSignal<u32>,
     /// Counts up to have it asked again who is signed in.
     pub me_changed: RwSignal<u32>,
+    /// What the Message lab starts with, the next time it opens.
+    pub(crate) seed: RwSignal<Option<(ClusterId, Seed)>>,
 }
 
 impl Relay {
@@ -43,7 +46,89 @@ impl Relay {
             clusters_known: signal(false),
             clusters_changed: signal(0),
             me_changed: signal(0),
+            seed: signal(None),
         }
+    }
+
+    /// Puts on what a person chose before; what they never chose stays.
+    pub fn apply(self, preferences: Preferences) {
+        if let Some(language) = preferences.language {
+            let [english, brazilian] = languages();
+            self.locale.set(match language {
+                Language::English => english,
+                Language::Portuguese => brazilian,
+            });
+        }
+        if let Some(theme) = preferences.theme {
+            self.theme.set(match theme {
+                ThemeChoice::System => ThemeMode::System,
+                ThemeChoice::Light => ThemeMode::Light,
+                ThemeChoice::Dark => ThemeMode::Dark,
+            });
+        }
+    }
+
+    /// Back to the language and theme of the computer.
+    pub(crate) fn forget_preferences(self) {
+        self.locale.set(crate::shell::locale_for_user(languages()));
+        self.theme.set(ThemeMode::System);
+    }
+
+    /// Keeps a choice for the next time. Call in a view.
+    fn keeper(self) -> Action<Preferences, ()> {
+        task(move |preferences| self.call(PreferencesSet { preferences })).on_error(move |error| {
+            self.toasts.danger(error);
+        })
+    }
+
+    /// Whether Portuguese is on; setting it is kept. Call in a view.
+    pub(crate) fn portuguese(self) -> Binding<bool> {
+        let keep = self.keeper();
+        Binding::new(
+            move || {
+                self.locale
+                    .with(|l| l.formats().language_tag.starts_with("pt"))
+            },
+            move |portuguese: bool| {
+                let language = match portuguese {
+                    true => Language::Portuguese,
+                    false => Language::English,
+                };
+                let chosen = Preferences {
+                    language: Some(language),
+                    theme: None,
+                };
+                self.apply(chosen);
+                keep.run(chosen);
+            },
+        )
+    }
+
+    /// The theme; setting it is kept. Call in a view.
+    pub(crate) fn chosen_theme(self) -> Binding<ThemeMode> {
+        let keep = self.keeper();
+        Binding::new(
+            move || self.theme.get(),
+            move |mode: ThemeMode| {
+                let theme = match mode {
+                    ThemeMode::Light => ThemeChoice::Light,
+                    ThemeMode::Dark => ThemeChoice::Dark,
+                    _ => ThemeChoice::System,
+                };
+                let chosen = Preferences {
+                    theme: Some(theme),
+                    language: None,
+                };
+                self.apply(chosen);
+                keep.run(chosen);
+            },
+        )
+    }
+
+    /// Opens the Message lab with this in its editor. Nothing is sent.
+    pub(crate) fn open_in_lab(self, cluster: ClusterId, seed: Seed) {
+        self.seed.set(Some((cluster, seed)));
+        self.open(cluster, Page::Lab);
     }
 
     pub fn client(self) -> Client {

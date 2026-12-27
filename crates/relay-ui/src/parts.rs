@@ -2,6 +2,9 @@
 //! fails, how something is asked before it is done, and how figures are written.
 
 use crate::Relay;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
 use relay_api::Time;
 use sagui::prelude::*;
 
@@ -99,26 +102,87 @@ pub(crate) fn bytes(relay: Relay, value: u64) -> String {
     format!("{size} {}", units[unit])
 }
 
-/// `2026-12-27 10:27:03 UTC`, without a time zone database.
-pub(crate) fn utc(time: Time) -> String {
-    let seconds = time.0.div_euclid(1000);
-    let (days, of_day) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    // Days to a date, after Howard Hinnant's `civil_from_days`.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let of_era = z.rem_euclid(146_097);
-    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
-    let day_of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month + 2) / 5 + 1;
-    let month = if month < 10 { month + 3 } else { month - 9 };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02} UTC",
-        of_day / 3600,
-        of_day / 60 % 60,
-        of_day % 60
-    )
+/// The time zone that every time on screen is told in: that of the computer or the
+/// browser.
+fn zone() -> TimeZone {
+    #[cfg(any(test, feature = "testing"))]
+    if let Some(zone) = TESTED.with(|z| z.borrow().clone()) {
+        return zone;
+    }
+    TimeZone::system()
+}
+
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    /// Set by tests, which must not depend on where they run.
+    static TESTED: std::cell::RefCell<Option<TimeZone>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Tells every time as in the zone of this name from now on, on this thread.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn test_zone(name: &str) {
+    let zone = TimeZone::get(name).expect("a time zone");
+    TESTED.with(|z| *z.borrow_mut() = Some(zone));
+}
+
+fn zoned(time: Time) -> Zoned {
+    Timestamp::from_millisecond(time.0)
+        .unwrap_or_default()
+        .to_zoned(zone())
+}
+
+/// `2026-12-27 10:27:03 -03`.
+pub(crate) fn date_time(time: Time) -> String {
+    zoned(time).strftime("%Y-%m-%d %H:%M:%S %Z").to_string()
+}
+
+/// The time of day to the millisecond, `10:27:03.123`.
+pub(crate) fn clock_ms(time: Time) -> String {
+    zoned(time).strftime("%H:%M:%S%.3f").to_string()
+}
+
+/// The hour, the minute and the second of the day.
+pub(crate) fn time_of_day(time: Time) -> (u8, u8, u8) {
+    let at = zoned(time);
+    (at.hour() as u8, at.minute() as u8, at.second() as u8)
+}
+
+/// What the zone is called at `time`: `-03`, `CEST`, `UTC`.
+pub(crate) fn zone_name(time: Time) -> String {
+    zoned(time).strftime("%Z").to_string()
+}
+
+/// How far ahead of UTC the zone is at `time`, for the axes of charts.
+pub(crate) fn offset_minutes(time: Time) -> i32 {
+    zoned(time).offset().seconds() / 60
+}
+
+/// `2026-12-27 10:30`, or with seconds, as written in the zone of the user.
+pub(crate) fn parse_time(text: &str) -> Option<Time> {
+    let mut parts = text
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty());
+    let mut next = || parts.next().and_then(|p| p.parse::<i64>().ok());
+    let (year, month, day) = (next()?, next()?, next()?);
+    let (hour, minute, second) = (
+        next().unwrap_or(0),
+        next().unwrap_or(0),
+        next().unwrap_or(0),
+    );
+    if !(1970..=9999).contains(&year) {
+        return None;
+    }
+    let written = DateTime::new(
+        year.try_into().ok()?,
+        month.try_into().ok()?,
+        day.try_into().ok()?,
+        hour.try_into().ok()?,
+        minute.try_into().ok()?,
+        second.try_into().ok()?,
+        0,
+    );
+    let at = written.ok()?.to_zoned(zone()).ok()?;
+    Some(Time(at.timestamp().as_millisecond()))
 }
 
 /// `content` once there is a value. Before that it says that it is loading, or why
@@ -166,6 +230,11 @@ pub(crate) fn kept<T: Clone + PartialEq + 'static>(
         ],
         waiting,
     )
+}
+
+/// That a live view lost its way to the backend for a while.
+pub(crate) fn interrupted(on: RwSignal<bool>) -> impl View {
+    show(on, info_bar(translations().interrupted).warning())
 }
 
 /// The failure of an action, where it was asked for.

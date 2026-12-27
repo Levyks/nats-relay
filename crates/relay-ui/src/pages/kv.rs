@@ -3,9 +3,10 @@
 
 use super::diff::{self, Line};
 use crate::parts::{
-    CARD_END, bytes, confirm, failure, inset, kept, page, panel, title_row, trail, under_tabs, utc,
+    CARD_END, bytes, confirm, date_time, failure, inset, kept, page, panel, title_row, trail,
+    under_tabs,
 };
-use crate::payload::payload_view;
+use crate::payload::{payload_view, to_lab};
 use crate::{Page, Relay, Route};
 use relay_api::jetstream::Storage;
 use relay_api::kv::*;
@@ -654,6 +655,8 @@ fn key_list(place: Place) -> impl View {
                                 }
                             }
                             LiveEvent::Dropped { count } => dropped.update(|n| *n += count),
+                            // What changed meanwhile is read again.
+                            LiveEvent::Interrupted => first.refresh(),
                             LiveEvent::Ended { error } => {
                                 watching.set(false);
                                 if let Some(error) = error {
@@ -929,20 +932,28 @@ fn revision_line(r: &Revision) -> String {
     format!(
         "{} · {}",
         translations().revision(r.revision).get(),
-        utc(r.at)
+        date_time(r.at)
     )
 }
 
 fn value_tab(place: Place) -> impl View {
     dyn_view(
         move || place.history.with(|h| h.first().cloned()),
-        |latest| {
+        move |latest| {
             let Some(latest) = latest.clone() else {
                 return empty_state(translations().no_history).boxed();
             };
             let meta = text(revision_line(&latest)).caption().muted();
             let body = match latest.value {
-                Some(value) => payload_view(value).boxed(),
+                Some(value) => {
+                    let key = place.chosen.get_untracked().unwrap_or_default();
+                    let subject = format!("$KV.{}.{key}", place.name());
+                    let lab = to_lab(place.relay, place.cluster, &subject, &[], &value);
+                    col![row![lab], payload_view(value)]
+                        .gap(10)
+                        .stretch()
+                        .boxed()
+                }
                 None if latest.operation == Operation::Delete => {
                     info_bar(translations().deleted_line).warning().boxed()
                 }
@@ -989,7 +1000,7 @@ fn history_tab(place: Place, key: String) -> impl View {
             .format(|n| format!("{n}"))
             .id("revision")
             .width(100.0),
-        Column::computed(t.time, |r: &Revision| utc(r.at))
+        Column::computed(t.time, |r: &Revision| date_time(r.at))
             .id("time")
             .flex(1.0),
         Column::view(t.operation, |row: Row<Revision>| {
@@ -1185,7 +1196,7 @@ fn details_tab(place: Place, subject: String) -> impl View {
             if let Some(latest) = latest {
                 list = list
                     .item(detail(t.revision_column, latest.revision.to_string()))
-                    .item(detail(t.time, utc(latest.at)));
+                    .item(detail(t.time, date_time(latest.at)));
                 if let Some(value) = &latest.value {
                     list = list.item(detail(t.size, bytes(place.relay, value.size)));
                 }

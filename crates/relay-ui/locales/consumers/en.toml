@@ -1,4 +1,5 @@
 [list]
+cut = "Only the first {count} consumers are shown. There are more."
 title = "Consumers"
 subtitle = "Who reads the streams, and how far behind."
 filter = "Filter consumers"

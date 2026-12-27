@@ -17,6 +17,15 @@ pub enum Route {
     NotFound(String),
 }
 
+/// A tab of the page of a stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StreamTab {
+    #[default]
+    Overview,
+    Consumers,
+    Configuration,
+}
+
 /// A page about one cluster.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Page {
@@ -32,7 +41,8 @@ pub enum Page {
     /// The connections of the server with this name.
     ServerConnections(String),
     Streams,
-    Stream(String),
+    /// A stream, and the tab of its page.
+    Stream(String, StreamTab),
     /// The messages of a stream, and the one that is open.
     Messages(String, Option<u64>),
     Consumers,
@@ -84,7 +94,11 @@ impl RoutePath for Route {
             Page::Server(name) => under(&["servers", name]),
             Page::ServerConnections(name) => under(&["servers", name, "connections"]),
             Page::Streams => under(&["streams"]),
-            Page::Stream(name) => under(&["streams", name]),
+            Page::Stream(name, StreamTab::Overview) => under(&["streams", name]),
+            Page::Stream(name, StreamTab::Consumers) => under(&["streams", name, "consumers"]),
+            Page::Stream(name, StreamTab::Configuration) => {
+                under(&["streams", name, "configuration"])
+            }
             Page::Messages(name, None) => under(&["streams", name, "messages"]),
             Page::Messages(name, Some(seq)) => {
                 under(&["streams", name, "messages", &seq.to_string()])
@@ -130,7 +144,13 @@ impl RoutePath for Route {
                     ["servers", name] => Page::Server(name.into()),
                     ["servers", name, "connections"] => Page::ServerConnections(name.into()),
                     ["streams"] => Page::Streams,
-                    ["streams", name] => Page::Stream(name.into()),
+                    ["streams", name] => Page::Stream(name.into(), StreamTab::Overview),
+                    ["streams", name, "consumers"] => {
+                        Page::Stream(name.into(), StreamTab::Consumers)
+                    }
+                    ["streams", name, "configuration"] => {
+                        Page::Stream(name.into(), StreamTab::Configuration)
+                    }
                     ["streams", name, "messages"] => Page::Messages(name.into(), None),
                     ["streams", name, "messages", seq] => {
                         Page::Messages(name.into(), Some(seq.parse().ok()?))
@@ -174,7 +194,9 @@ mod tests {
             Page::Server(hard.clone()),
             Page::ServerConnections(hard.clone()),
             Page::Streams,
-            Page::Stream(hard.clone()),
+            Page::Stream(hard.clone(), StreamTab::Overview),
+            Page::Stream(hard.clone(), StreamTab::Consumers),
+            Page::Stream(hard.clone(), StreamTab::Configuration),
             Page::Messages("S".into(), None),
             Page::Messages("S".into(), Some(12)),
             Page::Consumers,

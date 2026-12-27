@@ -25,7 +25,7 @@ messages = "Mensagens por segundo"
 bytes = "Bytes por segundo"
 inbound = "Entrada"
 outbound = "Saída"
-utc = "Os horários dos gráficos são em UTC."
+zone = "Os horários dos gráficos são em {zone}."
 empty = "Ainda sem amostras. O Relay as registra enquanto observa o cluster."
 
 [attention]

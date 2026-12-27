@@ -90,10 +90,20 @@ fn main() {
         }
     };
     let handle = runtime.handle().clone();
+    let backend_of_preferences = backend.clone();
     let relay = Relay::new(Client::new(Local {
         backend,
         runtime: handle.clone(),
     }));
+    // Before the first frame, so that nothing flashes.
+    let chosen =
+        runtime.block_on(backend_of_preferences.call(&Caller::Local, "PreferencesGet", "{}"));
+    if let Some(preferences) = chosen
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+    {
+        relay.apply(preferences);
+    }
     app.localization_signal(relay.locale)
         .theme_mode(relay.theme)
         .spawner(move |future| {

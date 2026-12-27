@@ -1,6 +1,6 @@
 //! What a person chooses for themselves: language, theme and password.
 
-use crate::{Relay, languages, parts};
+use crate::{Relay, parts};
 use relay_api::access::ChangePassword;
 use sagui::prelude::*;
 
@@ -38,26 +38,13 @@ fn section<T: View + 'static>(
 
 fn appearance(relay: Relay) -> impl View {
     let t = translations();
-    let portuguese = Binding::new(
-        move || {
-            relay
-                .locale
-                .with(|l| l.formats().language_tag.starts_with("pt"))
-        },
-        move |portuguese: bool| {
-            let [english, brazilian] = languages();
-            relay
-                .locale
-                .set(if portuguese { brazilian } else { english });
-        },
-    );
     let themes = [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark];
     section(
         move || t.appearance,
         col![
             field(
                 t.language,
-                segmented([false, true], portuguese).label(|portuguese| if *portuguese {
+                segmented([false, true], relay.portuguese()).label(|portuguese| if *portuguese {
                     "Português"
                 } else {
                     "English"
@@ -65,7 +52,7 @@ fn appearance(relay: Relay) -> impl View {
             ),
             field(
                 t.theme,
-                segmented(themes, relay.theme).format_label(|mode| {
+                segmented(themes, relay.chosen_theme()).format_label(|mode| {
                     let t = translations();
                     match mode {
                         ThemeMode::Light => t.light,
@@ -75,7 +62,6 @@ fn appearance(relay: Relay) -> impl View {
                     .get()
                 }),
             ),
-            text(t.forgotten).caption().muted().wrap(),
         ]
         .gap(12)
         .stretch(),

@@ -14,6 +14,7 @@ const USAGE: &str =
 RELAY_LISTEN             where to listen, 127.0.0.1:8480 if not set
 RELAY_DATA               the folder of the database, relay-data if not set
 RELAY_PUBLIC_URL         the address people type, behind a proxy
+RELAY_TRUSTED_PROXIES    addresses and networks of proxies, whose X-Forwarded-For is believed
 RELAY_INSECURE_COOKIES   1 to sign in over plain HTTP
 RELAY_SECRET_KEY         64 hex digits that encrypt the secrets; else a key file in the data folder
 RELAY_ADMIN_PASSWORD     the password of the user admin at the very first start
@@ -30,6 +31,9 @@ fn variable(name: &str) -> Option<String> {
 }
 
 fn settings() -> Result<Option<Settings>, String> {
+    let trusted = variable("RELAY_TRUSTED_PROXIES").unwrap_or_default();
+    let trusted_proxies = relay_server::networks(&trusted)
+        .map_err(|error| format!("RELAY_TRUSTED_PROXIES: {error}"))?;
     let mut out = Settings {
         listen: variable("RELAY_LISTEN").unwrap_or_else(|| "127.0.0.1:8480".into()),
         data: variable("RELAY_DATA")
@@ -39,6 +43,7 @@ fn settings() -> Result<Option<Settings>, String> {
             public_url: variable("RELAY_PUBLIC_URL"),
             insecure_cookies: variable("RELAY_INSECURE_COOKIES").as_deref() == Some("1"),
             live_check: None,
+            trusted_proxies,
         },
     };
     let mut arguments = std::env::args().skip(1);

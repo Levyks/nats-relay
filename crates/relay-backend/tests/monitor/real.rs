@@ -222,6 +222,8 @@ async fn healthy(source: Source, backend: &Backend, cluster: ClusterId) {
             && found.contains(&("orders.>", Some("workers"), "billing service")),
         "{found:?}"
     );
+    // The stream's own subscription is the server's, not a client's.
+    assert_eq!(found.len(), 2, "{found:?}");
     assert!(reach.complete, "{reach:?}");
 
     // What the parsers read from real answers.

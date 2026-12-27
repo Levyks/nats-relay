@@ -1,7 +1,9 @@
 //! Users, who may use a cluster, and the audit log.
 
 use crate::gate::{level_name, level_of};
-use crate::schema::{AuditRow, Grant, User as Row, audit, grants, sessions, users};
+use crate::schema::{
+    AuditRow, Grant, Preference, User as Row, audit, grants, preferences, sessions, users,
+};
 use crate::{Backend, Result, now};
 use queria_sqlite::prelude::*;
 use relay_api::access::*;
@@ -51,6 +53,97 @@ impl Handle<WhoAmI> for Backend {
             can_add_clusters: standing.is_none_or(|s| s.can_add_clusters),
             version: env!("CARGO_PKG_VERSION").into(),
         })
+    }
+}
+
+fn theme_name(theme: ThemeChoice) -> &'static str {
+    match theme {
+        ThemeChoice::System => "system",
+        ThemeChoice::Light => "light",
+        ThemeChoice::Dark => "dark",
+    }
+}
+
+fn language_name(language: Language) -> &'static str {
+    match language {
+        Language::English => "en",
+        Language::Portuguese => "pt-BR",
+    }
+}
+
+fn chosen(row: &Preference) -> Preferences {
+    Preferences {
+        theme: match row.theme.as_deref() {
+            Some("system") => Some(ThemeChoice::System),
+            Some("light") => Some(ThemeChoice::Light),
+            Some("dark") => Some(ThemeChoice::Dark),
+            _ => None,
+        },
+        language: match row.language.as_deref() {
+            Some("en") => Some(Language::English),
+            Some("pt-BR") => Some(Language::Portuguese),
+            _ => None,
+        },
+    }
+}
+
+/// Whose preferences: a user's, or with `None` those of the desktop.
+fn owner(who: &Caller) -> Result<Option<i64>> {
+    match who {
+        Caller::Local => Ok(None),
+        Caller::User(UserId(id)) => Ok(Some(*id)),
+        Caller::Nobody => Err(ApiError::SignedOut),
+    }
+}
+
+#[queries]
+fn kept(db: &queria_sqlite::Db, user: Option<i64>) -> queria_sqlite::Result<Option<Preference>> {
+    match user {
+        Some(id) => preferences().filter(|p| p.user_id == id).optional(db),
+        None => preferences().filter(|p| p.user_id.is_null()).optional(db),
+    }
+}
+
+impl Handle<PreferencesGet> for Backend {
+    async fn handle(&self, who: &Caller, _: PreferencesGet) -> Result<Preferences> {
+        let user = owner(who)?;
+        let row = self.store.run(move |db| kept(db, user)).await?;
+        Ok(row.as_ref().map(chosen).unwrap_or_default())
+    }
+}
+
+impl Handle<PreferencesSet> for Backend {
+    #[queries]
+    async fn handle(&self, who: &Caller, op: PreferencesSet) -> Result<()> {
+        let user_id = owner(who)?;
+        let theme = op.preferences.theme.map(theme_name);
+        let language = op.preferences.language.map(language_name);
+        self.store
+            .run(move |db| {
+                db.write(|tx| {
+                    let old = match user_id {
+                        Some(id) => preferences().filter(|p| p.user_id == id).optional(tx)?,
+                        None => preferences().filter(|p| p.user_id.is_null()).optional(tx)?,
+                    };
+                    let theme = theme
+                        .map(str::to_owned)
+                        .or_else(|| old.as_ref().and_then(|o| o.theme.clone()));
+                    let language = language
+                        .map(str::to_owned)
+                        .or_else(|| old.as_ref().and_then(|o| o.language.clone()));
+                    if let Some(old) = old {
+                        preferences().filter(|p| p.id == old.id).delete(tx)?;
+                    }
+                    insert!(Preference {
+                        user_id,
+                        theme: theme.clone(),
+                        language: language.clone()
+                    })
+                    .run(tx)?;
+                    Ok(())
+                })
+            })
+            .await
     }
 }
 

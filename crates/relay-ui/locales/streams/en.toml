@@ -10,6 +10,7 @@ yes = "yes"
 no = "no"
 
 [list]
+cut = "Only the first {count} streams are shown. The cluster has more."
 title = "Streams"
 subtitle = "What JetStream keeps, and under which limits."
 filter = "Filter streams"

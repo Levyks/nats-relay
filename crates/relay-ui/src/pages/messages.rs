@@ -1,12 +1,12 @@
 //! The messages a stream keeps: the list left, the message right.
 
-use crate::pages::streams::{ago, bytes, confirm, count, gone, kept, maybe, utc};
-use crate::parts::trail;
-use crate::payload::payload_view;
-use crate::{Page, Relay, Route};
+use crate::pages::streams::{ago, bytes, confirm, count, date_time, gone, kept, maybe, now};
+use crate::parts::{parse_time, trail, zone_name};
+use crate::payload::{payload_view, to_lab};
+use crate::{Page, Relay, Route, StreamTab};
 use relay_api::jetstream::*;
 use relay_api::messages::{Payload, Reading};
-use relay_api::{ClusterId, Level, Time};
+use relay_api::{ClusterId, Level};
 use sagui::prelude::*;
 use sagui_icons as icons;
 use std::time::Duration;
@@ -19,40 +19,6 @@ sagui_i18n::load! {
 /// Rows of one question, and how many messages it may look at.
 const ROWS: u32 = 100;
 const SCAN: u32 = 5000;
-
-/// `2026-12-27 10:30` or with seconds, as UTC.
-fn parse_time(text: &str) -> Option<Time> {
-    let mut parts = text
-        .split(|c: char| !c.is_ascii_digit())
-        .filter(|p| !p.is_empty());
-    let mut next = || parts.next().and_then(|p| p.parse::<i64>().ok());
-    let (year, month, day) = (next()?, next()?, next()?);
-    let (hour, minute, second) = (
-        next().unwrap_or(0),
-        next().unwrap_or(0),
-        next().unwrap_or(0),
-    );
-    let in_range = (1970..=9999).contains(&year)
-        && (1..=12).contains(&month)
-        && (1..=31).contains(&day)
-        && hour < 24
-        && minute < 60
-        && second < 60;
-    if !in_range {
-        return None;
-    }
-    // A date to days, after Howard Hinnant's `days_from_civil`.
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let of_era = year.rem_euclid(400);
-    let month = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * month + 2) / 5 + day - 1;
-    let day_of_era = of_era * 365 + of_era / 4 - of_era / 100 + day_of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    Some(Time(
-        (days * 86_400 + hour * 3600 + minute * 60 + second) * 1000,
-    ))
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Start {
@@ -251,9 +217,8 @@ pub(crate) fn screen(
                 ),
                 row![
                     text(t.title).heading(),
-                    button(stream.clone())
-                        .link()
-                        .on_click(move || relay.open(cluster, Page::Stream(stream.clone()))),
+                    button(stream.clone()).link().on_click(move || relay
+                        .open(cluster, Page::Stream(stream.clone(), StreamTab::Overview))),
                 ]
                 .gap(10)
                 .align(Alignment::Center),
@@ -382,7 +347,7 @@ fn filters(browser: Browser) -> impl View {
         show(
             move || start.get() == Start::Time,
             text_input(time)
-                .label(t.time_label)
+                .label(t.time_label(zone_name(now())).get())
                 .placeholder(t.time_hint)
                 .validate(move |text| match parse_time(text) {
                     Some(_) => Ok(()),
@@ -607,7 +572,7 @@ fn shown(
     let size = message.payload.size;
     let metadata = details()
         .item(detail(t.sequence, message.seq.to_string()))
-        .item(detail(t.time, utc(message.at)))
+        .item(detail(t.time, date_time(message.at)))
         .item(detail(t.subject, message.subject.clone()).monospace())
         .item(detail(t.stream, name.get_untracked()))
         .item(detail(t.size, bytes(relay, size)))
@@ -629,7 +594,15 @@ fn shown(
         tab_item(t.headers, under(headers)).badge(message.headers.len().to_string()),
         tab_item(t.details, under(metadata.boxed())),
     ];
+    let lab = to_lab(
+        relay,
+        cluster,
+        &message.subject,
+        &message.headers,
+        &message.payload,
+    );
     let actions = wrap_panel((
+        lab,
         button(t.copy)
             .icon(icons::COPY)
             .on_click_with(move |cx| cx.clipboard_set(&text_of_body)),
@@ -648,7 +621,7 @@ fn shown(
     scroll_viewer(
         col![
             text(message.subject.clone()).monospace().wrap(),
-            text(format!("#{} · {}", message.seq, utc(message.at)))
+            text(format!("#{} · {}", message.seq, date_time(message.at)))
                 .muted()
                 .wrap(),
             actions,
@@ -663,17 +636,30 @@ fn shown(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parts::test_zone;
+    use relay_api::Time;
 
     #[test]
     fn a_written_time_comes_back_as_it_was() {
+        test_zone("UTC");
         let time = parse_time("2026-12-27 10:30").unwrap();
-        assert_eq!(utc(time), "2026-12-27 10:30:00 UTC");
+        assert_eq!(date_time(time), "2026-12-27 10:30:00 UTC");
         assert_eq!(parse_time("1970-01-01 00:00:01"), Some(Time(1000)));
         assert_eq!(
-            utc(parse_time("2024-02-29 23:59:59").unwrap()),
+            date_time(parse_time("2024-02-29 23:59:59").unwrap()),
             "2024-02-29 23:59:59 UTC"
         );
         assert_eq!(parse_time("yesterday"), None);
         assert_eq!(parse_time("2026-13-01"), None);
+        assert_eq!(parse_time("2026-02-30"), None);
+    }
+
+    #[test]
+    fn a_time_is_written_in_the_zone_of_the_user() {
+        test_zone("America/Sao_Paulo");
+        let time = parse_time("2026-12-27 07:30").unwrap();
+        assert_eq!(date_time(time), "2026-12-27 07:30:00 -03");
+        test_zone("UTC");
+        assert_eq!(date_time(time), "2026-12-27 10:30:00 UTC");
     }
 }

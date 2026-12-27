@@ -36,3 +36,7 @@ from_stream = "by the stream token"
 from_stream_id = "the stream token is the call id"
 from_named = "named in the opening frames"
 from_only = "guess: the only call it can be"
+
+[lab]
+open = "Open in Message lab"
+too_large = "Too large to open in the lab."

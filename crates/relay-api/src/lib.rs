@@ -83,6 +83,17 @@ where
     Err(ApiError::Invalid(format!("no such operation: {name}")))
 }
 
+/// Whether there is a question of this name.
+pub fn is_op(name: &str) -> bool {
+    access::has(name)
+        || clusters::has(name)
+        || decode::has(name)
+        || jetstream::has(name)
+        || kv::has(name)
+        || messages::has(name)
+        || monitor::has(name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

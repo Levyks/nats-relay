@@ -1,11 +1,13 @@
 //! Messages as they pass on the subjects one asks for.
 
 use crate::Relay;
-use crate::parts::utc;
-use crate::payload::payload_view;
+use crate::monitor_parts::now;
+use crate::parts::{clock_ms, date_time, interrupted, zone_name};
+use crate::payload::{payload_view, to_lab};
+use relay_api::decode::DecodeBytes;
 use relay_api::live::LiveMessage;
 use relay_api::messages::{Payload, Reading};
-use relay_api::{ApiError, ClusterId, Listen, LiveEvent, Time};
+use relay_api::{ApiError, ClusterId, Listen, LiveEvent};
 use sagui::prelude::*;
 use sagui_icons as icons;
 use std::cell::Cell;
@@ -119,13 +121,6 @@ impl Feed {
     }
 }
 
-/// The time of day in UTC, to the millisecond.
-fn clock(time: Time) -> String {
-    let written = utc(time);
-    let of_day = written.split(' ').nth(1).unwrap_or_default();
-    format!("{of_day}.{:03}", time.0.rem_euclid(1000))
-}
-
 /// The subjects in what was typed.
 fn subjects_of(text: &str) -> Vec<String> {
     text.split_whitespace()
@@ -142,6 +137,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
     let running = signal(None::<(u32, Vec<String>)>);
     let starts = signal(0_u32);
     let state = signal(State::Idle);
+    let lost = signal(false);
     let words = signal(String::new());
     let rate = signal(0_u64);
     let selected = signal(None::<u64>);
@@ -176,6 +172,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
                                 feed.dropped.update(|n| *n += count);
                                 counted.set(counted.get() + count);
                             }
+                            LiveEvent::Interrupted => lost.set(true),
                             LiveEvent::Ended { error } => {
                                 state.set(State::Ended(error));
                                 running.set(None);
@@ -212,6 +209,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         if !subjects.is_empty() {
             starts.update(|n| *n += 1);
             state.set(State::Starting);
+            lost.set(false);
             running.set(Some((starts.get_untracked(), subjects)));
         }
     };
@@ -262,6 +260,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
             })
             .on_click(move || feed.set_paused(!feed.paused.get_untracked())),
             button(t.clear).on_click(move || {
+                lost.set(false);
                 feed.clear();
                 close();
             }),
@@ -278,6 +277,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         ))
         .spacing(8.0),
         info_bar(t.counts_as_subscriber),
+        interrupted(lost),
         status,
         wrap_panel((
             text(move || translations().rate(rate).get()).muted(),
@@ -296,7 +296,10 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
 
     let messages = table(feed.shown, |m: &Arrived| m.seq)
         .columns([
-            Column::computed(t.time, |m: &Arrived| clock(m.message.at)).width(120.0),
+            Column::computed(t.time_in(zone_name(now())), |m: &Arrived| {
+                clock_ms(m.message.at)
+            })
+            .width(120.0),
             Column::text(t.subject, |m: &Arrived| &m.message.subject)
                 .trimming(TextTrimming::MiddleEllipsis)
                 .flex(2.0),
@@ -332,7 +335,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
             },
         ),
         dock![newer.dock_bottom(), messages].spacing(8),
-        details_of(opened, close),
+        details_of(relay, cluster, opened, close),
     )
     .empty(empty_state(t.choose))
     .list_width(signal(640.0))
@@ -344,17 +347,12 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         .padding(Insets::uniform_xy(16.0, 16.0))
 }
 
-/// A body as far as it can be read here.
-fn payload_of(message: &LiveMessage) -> Payload {
+/// A body as it came, for when the backend cannot be asked to read it.
+fn as_sent(message: &LiveMessage) -> Payload {
     let bytes = &message.body.0;
     let read = match std::str::from_utf8(bytes) {
         _ if bytes.is_empty() => Reading::Empty,
-        Ok(text) if !text.contains('\0') => match serde_json::from_str::<serde_json::Value>(text) {
-            Ok(json) if json.is_object() || json.is_array() => Reading::Json {
-                text: serde_json::to_string_pretty(&json).unwrap_or_else(|_| text.into()),
-            },
-            _ => Reading::Text { text: text.into() },
-        },
+        Ok(text) if !text.contains('\0') => Reading::Text { text: text.into() },
         _ => Reading::Binary,
     };
     Payload {
@@ -365,7 +363,45 @@ fn payload_of(message: &LiveMessage) -> Payload {
     }
 }
 
-fn details_of(opened: RwSignal<Option<Arrived>>, close: impl Fn() + Copy + 'static) -> impl View {
+/// The body read by the rules of the cluster, as a stored message would be, with
+/// the order of the JSON fields as it was sent.
+fn body_of(relay: Relay, cluster: ClusterId, message: Rc<LiveMessage>) -> impl View {
+    let asked = message.clone();
+    let read = load(move || {
+        relay.call(DecodeBytes {
+            cluster,
+            subject: asked.subject.clone(),
+            headers: asked.headers.clone(),
+            body: asked.body.clone(),
+            type_name: None,
+        })
+    });
+    dyn_view(
+        move || (read.value(), read.error().is_some()),
+        move |(value, failed)| {
+            let payload = match value {
+                Some(payload) => Payload {
+                    size: message.size,
+                    ..payload.clone()
+                },
+                None if *failed => as_sent(&message),
+                None => return skeleton_text(3).boxed(),
+            };
+            let lab = to_lab(relay, cluster, &message.subject, &message.headers, &payload);
+            col![row![lab], payload_view(payload)]
+                .gap(10)
+                .stretch()
+                .boxed()
+        },
+    )
+}
+
+fn details_of(
+    relay: Relay,
+    cluster: ClusterId,
+    opened: RwSignal<Option<Arrived>>,
+    close: impl Fn() + Copy + 'static,
+) -> impl View {
     dyn_view(
         move || opened.get(),
         move |found| {
@@ -373,14 +409,13 @@ fn details_of(opened: RwSignal<Option<Arrived>>, close: impl Fn() + Copy + 'stat
             let Some(Arrived { message, .. }) = found.clone() else {
                 return row![].boxed();
             };
-            let payload = payload_of(&message);
             let mut list = details()
                 .item(
                     detail(t.subject, message.subject.clone())
                         .monospace()
                         .copyable(),
                 )
-                .item(detail(t.time, clock(message.at)))
+                .item(detail(t.time, date_time(message.at)))
                 .item(detail(t.size, message.size.to_string()));
             if let Some(reply) = &message.reply {
                 list = list.item(detail(t.reply, reply.clone()).monospace());
@@ -395,7 +430,7 @@ fn details_of(opened: RwSignal<Option<Arrived>>, close: impl Fn() + Copy + 'stat
                 all.lines().boxed()
             };
             let shown = message.body.0.len();
-            let cut = payload.is_cut();
+            let cut = message.size > shown as u64;
             scroll_viewer(
                 col![
                     dock![
@@ -413,7 +448,7 @@ fn details_of(opened: RwSignal<Option<Arrived>>, close: impl Fn() + Copy + 'stat
                         cut,
                         info_bar(translations().cut(shown, message.size)).warning()
                     ),
-                    payload_view(payload),
+                    body_of(relay, cluster, Rc::new(message.clone())),
                 ]
                 .gap(10)
                 .stretch()
@@ -459,7 +494,10 @@ mod tests {
 
     #[test]
     fn times_are_told_to_the_millisecond() {
-        assert_eq!(clock(Time(1_798_373_071_250)), "12:04:31.250");
+        use relay_api::Time;
+        crate::parts::test_zone("America/Sao_Paulo");
+        assert_eq!(clock_ms(Time(1_798_373_071_250)), "09:04:31.250");
+        assert_eq!(zone_name(Time(1_798_373_071_250)), "-03");
     }
 
     #[test]

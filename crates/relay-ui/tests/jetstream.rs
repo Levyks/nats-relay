@@ -7,7 +7,7 @@ use relay_api::jetstream::*;
 use relay_api::messages::{Payload, Reading};
 use relay_api::{ApiError, Blob, ClusterId, Time};
 use relay_ui::testing::Fake;
-use relay_ui::{Page, Route};
+use relay_ui::{Page, Route, StreamTab};
 use sagui::headless::TestApp;
 
 const CLUSTER: ClusterId = ClusterId(1);
@@ -82,13 +82,23 @@ fn row(seq: u64) -> MessageRow {
 
 fn fake() -> Fake {
     signed_in()
-        .on::<StreamList>(|_| Ok(vec![stream("orders"), stream("KV_settings")]))
+        .on::<StreamList>(|_| {
+            Ok(StreamPage {
+                rows: vec![stream("orders"), stream("KV_settings")],
+                more: false,
+            })
+        })
         .on::<StreamGet>(|op| match op.stream.as_str() {
             "orders" => Ok(stream("orders")),
             _ => Err(ApiError::NotFound("stream not found".into())),
         })
         .on::<StreamRaw>(|_| Ok("{\n  \"config\": {}\n}".into()))
-        .on::<ConsumerList>(|_| Ok(vec![consumer()]))
+        .on::<ConsumerList>(|_| {
+            Ok(ConsumerPage {
+                rows: vec![consumer()],
+                more: false,
+            })
+        })
         .on::<ConsumerGet>(|_| Ok(consumer()))
         .on::<ConsumerRaw>(|_| Ok("{}".into()))
         .on::<MessageList>(|op| {
@@ -151,7 +161,7 @@ fn the_list_of_streams_hides_the_stores_until_asked() {
 
 #[test]
 fn one_stream_and_its_delete_that_wants_the_name() {
-    for (_, fake, mut ui) in check(Page::Stream("orders".into())) {
+    for (_, fake, mut ui) in check(Page::Stream("orders".into(), StreamTab::Overview)) {
         ui.button("Delete…").click();
         settle(&mut ui);
         ui.button("Delete stream").expect_disabled();
@@ -171,7 +181,7 @@ fn one_stream_and_its_delete_that_wants_the_name() {
 #[test]
 fn a_stream_that_is_not_there_says_so() {
     let fake = fake();
-    let route = Route::Cluster(CLUSTER, Page::Stream("gone".into()));
+    let route = Route::Cluster(CLUSTER, Page::Stream("gone".into(), StreamTab::Overview));
     let (relay, mut ui) = open(&fake, route, 1280);
     settle(&mut ui);
     ui.by_text("This stream is not here").expect_visible();
@@ -220,7 +230,7 @@ fn consumers_tell_their_trouble() {
 
 #[test]
 fn a_change_that_discards_is_shown_and_warned_about_before_it_is_saved() {
-    for (width, fake, mut ui) in check(Page::Stream("orders".into())) {
+    for (width, fake, mut ui) in check(Page::Stream("orders".into(), StreamTab::Overview)) {
         ui.tab("Configuration").click();
         settle(&mut ui);
         ui.expect_no_overflow();

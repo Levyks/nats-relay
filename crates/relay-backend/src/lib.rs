@@ -48,6 +48,7 @@ pub struct Inner {
     pub(crate) monitors: ops::monitor::Monitors,
     pub(crate) decode: ops::decode::State,
     pub(crate) watches: ops::messages::Watches,
+    pub(crate) failures: audit::Failures,
     /// Bounds the password hashes at work.
     pub(crate) hashing: Arc<tokio::sync::Semaphore>,
     #[cfg(feature = "testing")]
@@ -82,6 +83,7 @@ impl Backend {
             monitors: Default::default(),
             decode: Default::default(),
             watches: Default::default(),
+            failures: Default::default(),
             hashing: Arc::new(tokio::sync::Semaphore::new(password::AT_ONCE)),
             #[cfg(feature = "testing")]
             idle: Default::default(),

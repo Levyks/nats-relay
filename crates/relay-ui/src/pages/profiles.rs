@@ -67,6 +67,7 @@ fn usual_calls() -> CallRules {
         frame_header: "Rpc-Frame".into(),
         sequence_header: "Rpc-Seq".into(),
         count_header: "Rpc-Count".into(),
+        inboxes: true,
         ..CallRules::default()
     }
 }
@@ -438,6 +439,7 @@ fn calls_form(screen: Screen) -> impl View {
         ),
         input(rule(screen, |c| &mut c.up), t.up_subject),
         hinted(rule(screen, |c| &mut c.down), t.down_subject, t.down_hint),
+        inboxes(screen),
         input(rule(screen, |c| &mut c.error_type), t.error_type),
         input(rule(screen, |c| &mut c.control_type), t.control_type),
         input(rule(screen, |c| &mut c.open_type), t.open_type),
@@ -478,6 +480,36 @@ fn calls_form(screen: Screen) -> impl View {
     ]
     .gap(8)
     .stretch()
+}
+
+/// Whether every reply inbox is watched, while no pattern says which.
+fn inboxes(screen: Screen) -> impl View {
+    let t = translations().page;
+    let read = move |f: fn(&CallRules) -> bool| {
+        screen
+            .draft
+            .with(|d| d.as_ref()?.calls.as_ref().map(f))
+            .unwrap_or_default()
+    };
+    let on = Binding::new(
+        move || read(|c| c.inboxes),
+        move |on: bool| {
+            screen.draft.update(|d| {
+                if let Some(calls) = d.as_mut().and_then(|d| d.calls.as_mut()) {
+                    calls.inboxes = on;
+                }
+            });
+        },
+    );
+    show(
+        move || read(|c| c.down.is_empty()),
+        col![
+            toggle_switch(t.inboxes, on),
+            text(t.inboxes_line).caption().muted().wrap(),
+        ]
+        .gap(4)
+        .stretch(),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

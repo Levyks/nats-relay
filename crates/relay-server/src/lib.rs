@@ -4,6 +4,9 @@
 mod assets;
 mod limit;
 mod live;
+mod proxy;
+
+pub use proxy::{Network, networks};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -45,6 +48,8 @@ pub struct Options {
     pub insecure_cookies: bool,
     /// How often a live socket is checked, for tests.
     pub live_check: Option<Duration>,
+    /// Proxies that are believed about the address of their caller.
+    pub trusted_proxies: Vec<Network>,
 }
 
 #[derive(Clone)]
@@ -319,7 +324,9 @@ async fn sign_in(State(server): State<Server>, request: Request) -> Response {
     let Ok(SignIn { name, password }) = serde_json::from_str(&body) else {
         return failed(ApiError::Invalid("A name and a password.".into()));
     };
-    let from = peer.map_or(IpAddr::from([0, 0, 0, 0]), |ConnectInfo(a)| network(a.ip()));
+    let peer = peer.map_or(IpAddr::from([0, 0, 0, 0]), |ConnectInfo(a)| a.ip());
+    let address = proxy::client(peer, &headers, &server.options.trusted_proxies);
+    let from = network(address);
     let lower: String = name.trim().to_lowercase().chars().take(64).collect();
     let pair = format!("pair {from} {lower}");
     if let Err(response) = server.attempt(&[
@@ -332,7 +339,12 @@ async fn sign_in(State(server): State<Server>, request: Request) -> Response {
     let Ok(_one) = server.signing_in.try_acquire() else {
         return too_many(Duration::from_secs(5));
     };
-    match server.backend.sign_in(&name, &password).await {
+    let answer = server.backend.sign_in(&name, &password).await;
+    server
+        .backend
+        .note_sign_in(&name, address, from, answer.as_ref().err())
+        .await;
+    match answer {
         Ok(token) => {
             server.attempts.clear(&pair);
             // The session that the browser held until now is over.
@@ -347,7 +359,7 @@ async fn sign_in(State(server): State<Server>, request: Request) -> Response {
 
 async fn sign_out(State(server): State<Server>, headers: HeaderMap) -> Response {
     if let Some(token) = server.token(&headers)
-        && let Err(error) = server.backend.end_session(&token).await
+        && let Err(error) = server.backend.sign_out(&token).await
     {
         return failed(error);
     }

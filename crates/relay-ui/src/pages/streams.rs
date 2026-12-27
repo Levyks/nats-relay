@@ -4,18 +4,17 @@ mod common;
 mod forms;
 
 pub(crate) use common::{
-    ago, bytes, cancel_word, confirm, count, counted, failure, gone, kept, maybe, no_limit, now,
-    span, utc,
+    ago, bytes, cancel_word, confirm, count, counted, date_time, failure, gone, kept, maybe,
+    no_limit, now, span,
 };
 
 use crate::parts::{CARD_END, page, panel, title_row, trail, under_tabs};
-use crate::{Page, Relay, Route};
+use crate::{Page, Relay, Route, StreamTab};
 use relay_api::jetstream::*;
 use relay_api::{ClusterId, Level};
 use sagui::prelude::detail as fact;
 use sagui::prelude::*;
 use sagui_icons as icons;
-use std::cell::Cell;
 use std::time::Duration;
 
 sagui_i18n::load! {
@@ -23,20 +22,15 @@ sagui_i18n::load! {
     pt_br: "locales/streams/pt-BR.toml",
 }
 
-thread_local! {
-    /// The tab that the next stream page opens on: a route names a stream, not a tab.
-    static OPEN_ON: Cell<usize> = const { Cell::new(0) };
-}
-
-const CONSUMERS_TAB: usize = 1;
-
 pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
     let t = translations().list;
     let data = load(move || relay.call(StreamList { cluster })).every(Duration::from_secs(5));
     let rows = signal(Vec::<Stream>::new());
+    let more = signal(false);
     Effect::new(move || {
         if let Some(all) = data.value() {
-            rows.set_if_changed(all);
+            rows.set_if_changed(all.rows);
+            more.set_if_changed(all.more);
         }
     });
     let query = signal(String::new());
@@ -46,14 +40,13 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
         memo(move || rows.with(|all| all.iter().filter(|s| backing.get() || !s.backing).count()));
     let go = move |page: Page| relay.open(cluster, page);
 
-    let number = move |value: fn(&Stream) -> u64, to: fn(String) -> Page, tab: usize| {
+    let number = move |value: fn(&Stream) -> u64, to: fn(String) -> Page| {
         move |row: Row<Stream>| {
             counted(
                 relay,
                 move || row.try_with(value).unwrap_or(0),
                 move || {
                     if let Some(name) = row.try_with(|s| s.config.name.clone()) {
-                        OPEN_ON.set(tab);
                         go(to(name));
                     }
                 },
@@ -72,7 +65,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
             .hide_below(700),
         Column::view(
             t.messages,
-            number(|s| s.messages, |n| Page::Messages(n, None), 0),
+            number(|s| s.messages, |n| Page::Messages(n, None)),
         )
         .id("messages")
         .sort_key(|s: &Stream| s.messages)
@@ -87,7 +80,10 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
             .hide_below(520),
         Column::view(
             t.consumers,
-            number(|s| u64::from(s.consumers), Page::Stream, CONSUMERS_TAB),
+            number(
+                |s| u64::from(s.consumers),
+                |n| Page::Stream(n, StreamTab::Consumers),
+            ),
         )
         .id("consumers")
         .sort_key(|s: &Stream| s.consumers)
@@ -132,10 +128,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
                 empty_state(t.no_match),
             )
         })
-        .on_activate(move |name| {
-            OPEN_ON.set(0);
-            go(Page::Stream(name));
-        })
+        .on_activate(move |name| go(Page::Stream(name, StreamTab::Overview)))
         .activate_on_click()
         .accessible_label(t.title);
 
@@ -168,7 +161,22 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
     let toasts = relay.toasts;
     let content = col![
         title_row(420.0, title, create),
-        panel(heading, tools, table),
+        panel(
+            heading,
+            tools,
+            col![
+                show(
+                    more,
+                    border(
+                        info_bar(move || t.cut(count(relay, rows.with(Vec::len) as u64)).get())
+                            .warning()
+                    )
+                    .padding(Insets::uniform(12.0))
+                ),
+                table
+            ]
+            .stretch()
+        ),
     ]
     .gap(20)
     .stretch();
@@ -183,14 +191,20 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
             move |name| {
                 toasts.success(translations().list.created.get());
                 data.refresh();
-                relay.open(cluster, Page::Stream(name));
+                relay.open(cluster, Page::Stream(name, StreamTab::Overview));
             },
         ),
     ]
 }
 
-pub(crate) fn detail(relay: Relay, cluster: ClusterId, name: String) -> impl View {
+pub(crate) fn detail(
+    relay: Relay,
+    cluster: ClusterId,
+    name: String,
+    opened_on: StreamTab,
+) -> impl View {
     let t = translations().detail;
+    let tab = signal(opened_on as usize);
     let name = signal(name);
     let data = load(move || {
         let stream = name.get();
@@ -229,9 +243,8 @@ pub(crate) fn detail(relay: Relay, cluster: ClusterId, name: String) -> impl Vie
                 cluster,
                 name.get_untracked(),
                 stream,
-                editing,
-                purging,
-                deleting,
+                tab,
+                [editing, purging, deleting],
             )
             .boxed()
         },
@@ -262,9 +275,9 @@ fn one(
     cluster: ClusterId,
     name: String,
     stream: RwSignal<Option<Stream>>,
-    editing: RwSignal<bool>,
-    purging: RwSignal<bool>,
-    deleting: RwSignal<bool>,
+    tab: RwSignal<usize>,
+    // The dialogs: edit, purge and delete.
+    [editing, purging, deleting]: [RwSignal<bool>; 3],
 ) -> impl View {
     let t = translations().detail;
     let subjects = memo(move || {
@@ -303,7 +316,6 @@ fn one(
         ))
         .gap(8)
     };
-    let tab = signal(OPEN_ON.replace(0));
     let consumers = crate::pages::consumers::of_stream(relay, cluster, name.clone());
     let pages = vec![
         tab_item(t.overview, overview(relay, stream)),
@@ -345,7 +357,7 @@ fn overview(relay: Relay, stream: RwSignal<Option<Stream>>) -> impl View {
         ))
         .item(fact(
             t.first,
-            read(|_, s| s.first_at.map_or_else(|| ago(None), utc)),
+            read(|_, s| s.first_at.map_or_else(|| ago(None), date_time)),
         ))
         .item(fact(t.last, read(|_, s| ago(s.last_at))))
         .item(fact(t.deleted, read(|r, s| count(r, s.deleted))))
@@ -353,7 +365,7 @@ fn overview(relay: Relay, stream: RwSignal<Option<Stream>>) -> impl View {
             t.subjects_seen,
             read(|r, s| s.subjects_seen.map_or_else(String::new, |n| count(r, n))),
         ))
-        .item(fact(t.created, read(|_, s| utc(s.created))))
+        .item(fact(t.created, read(|_, s| date_time(s.created))))
         .lines();
     let limits = details()
         .section(t.limits)
@@ -463,7 +475,7 @@ fn configuration(
     let settings = memo(move || stream.with(|s| s.as_ref().map(|s| s.config.clone())));
     // Asked for only while the tab is on show, and again when the settings change.
     let raw = load(move || {
-        let shown = tab.get() == 2;
+        let shown = tab.get() == StreamTab::Configuration as usize;
         settings.with(|_| ());
         let answer = shown.then(|| {
             let stream = name.clone();

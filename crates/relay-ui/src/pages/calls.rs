@@ -1,7 +1,7 @@
 //! The RPC inspector: recorded calls beside the frames of one, and the frame that
 //! is chosen.
 
-use crate::parts::{title_row, under_tabs};
+use crate::parts::{clock_ms, interrupted, title_row, under_tabs, zone_name};
 use crate::payload::{decoded, hex, how};
 use crate::{Page, Relay};
 use relay_api::decode::*;
@@ -32,6 +32,7 @@ struct Screen {
     recording: RwSignal<bool>,
     dropped: RwSignal<u64>,
     failed: RwSignal<Option<String>>,
+    interrupted: RwSignal<bool>,
     importing: RwSignal<bool>,
 }
 
@@ -46,6 +47,7 @@ impl Screen {
             match event {
                 LiveEvent::Call(call) => news.push(call),
                 LiveEvent::Dropped { count } => self.dropped.update(|n| *n += count),
+                LiveEvent::Interrupted => self.interrupted.set(true),
                 LiveEvent::Ended { error } => {
                     self.failed.set(error.map(|e| e.to_string()));
                     self.recording.set(false);
@@ -82,6 +84,7 @@ pub fn screen(relay: Relay, cluster: ClusterId, call: Option<String>) -> impl Vi
         recording: signal(false),
         dropped: signal(0),
         failed: signal(None),
+        interrupted: signal(false),
         importing: signal(false),
     };
     let list = load(move || {
@@ -175,6 +178,7 @@ fn header(screen: Screen) -> impl View {
                 .primary()
                 .on_click(move || {
                     screen.failed.set(None);
+                    screen.interrupted.set(false);
                     screen.recording.set(true);
                 }),
         );
@@ -202,6 +206,7 @@ fn notices(screen: Screen) -> impl View {
     let dropped = memo(move || screen.dropped.get());
     col![
         text(t.notice).caption().muted().wrap(),
+        interrupted(screen.interrupted),
         dyn_view(
             move || screen.failed.get(),
             |failed| match failed {
@@ -267,16 +272,9 @@ fn duration_of(call: &Call) -> String {
     }
 }
 
-/// The time of day, in UTC.
+/// The time of day with its zone.
 fn clock(time: Time) -> String {
-    let ms = time.0.rem_euclid(86_400_000);
-    let (s, ms) = (ms / 1000, ms % 1000);
-    format!(
-        "{:02}:{:02}:{:02}.{ms:03} UTC",
-        s / 3600,
-        s / 60 % 60,
-        s % 60
-    )
+    format!("{} {}", clock_ms(time), zone_name(time))
 }
 
 fn call_list(screen: Screen) -> impl View {

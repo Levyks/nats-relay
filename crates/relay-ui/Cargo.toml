@@ -15,6 +15,8 @@ testing = []
 
 [dependencies]
 relay-api.workspace = true
+# The time zone of the user; `js` asks the browser for it.
+jiff = { workspace = true, features = ["js"] }
 sagui.workspace = true
 sagui-charts.workspace = true
 sagui-extras.workspace = true

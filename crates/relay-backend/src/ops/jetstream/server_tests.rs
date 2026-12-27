@@ -124,6 +124,7 @@ impl Relay {
         })
         .await
         .unwrap()
+        .rows
     }
 
     async fn state(&self, stream: &str) -> Stream {

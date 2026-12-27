@@ -36,7 +36,7 @@ none = "Nobody signs in on the desktop, so there are no users here."
 [audit]
 title = "Audit log"
 subtitle = "What was changed through Relay. Messages and values are never written down."
-time = "Time (UTC)"
+time = "Time"
 user = "User"
 cluster = "Cluster"
 action = "Action"

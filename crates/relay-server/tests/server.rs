@@ -1,14 +1,19 @@
 //! The server as a browser meets it.
 
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use futures_util::{SinkExt as _, StreamExt as _};
-use relay_api::access::{GrantSet, UserSave};
+use relay_api::access::{
+    AuditEntry, AuditPage, GrantSet, Language, Preferences, PreferencesGet, PreferencesSet,
+    ThemeChoice, UserSave,
+};
 use relay_api::clusters::{Auth, ClusterAdd, ClusterConfig};
 use relay_api::live::{SocketAsk, SocketEvent};
 use relay_api::{ApiError, Caller, ClusterId, Level, Listen, LiveEvent, Op, UserId};
 use relay_backend::{Backend, Config};
 use relay_server::{Options, Server};
+use std::net::SocketAddr;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _};
 use tower::ServiceExt as _;
@@ -421,4 +426,146 @@ async fn a_live_socket_needs_a_session_and_ends_with_the_right_to_see() {
     tokio::time::timeout(Duration::from_secs(10), wait)
         .await
         .expect("the socket closes");
+}
+
+async fn audit(backend: &Backend) -> Vec<AuditEntry> {
+    let page = AuditPage {
+        before: None,
+        limit: 100,
+    };
+    let mut entries = ask(backend, page).await;
+    entries.reverse();
+    entries
+}
+
+#[tokio::test]
+async fn signing_in_and_out_is_written_down() {
+    let (server, backend, _dir) = server(Options::default()).await;
+    let cookie = sign_in(&server, "admin", "correct horse").await.cookie();
+    for _ in 0..3 {
+        sign_in(&server, " Admin ", "wrong guess").await;
+    }
+    sign_in(&server, &"x".repeat(500), "wrong guess").await;
+    send(&server, post("/api/sign-out", &cookie, "{}")).await;
+    // Signing out again, with a session that is over, says nothing new.
+    send(&server, post("/api/sign-out", &cookie, "{}")).await;
+    let said: Vec<_> = audit(&backend)
+        .await
+        .into_iter()
+        .map(|e| (e.action, e.user, e.target, e.error.is_some()))
+        .collect();
+    let entry = |action: &str, user: &str, target: &str, failed| {
+        (
+            action.to_owned(),
+            user.to_owned(),
+            target.to_owned(),
+            failed,
+        )
+    };
+    assert_eq!(
+        said,
+        [
+            entry("FirstAdmin", "server", "admin", false),
+            entry("SignIn", "admin", "0.0.0.0", false),
+            entry("SignIn", "Admin", "0.0.0.0", true),
+            entry("SignIn", &"x".repeat(64), "0.0.0.0", true),
+            entry("SignOut", "admin", "", false),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_made_up_question_is_not_written_down() {
+    let (server, backend, _dir) = server(Options::default()).await;
+    let cookie = sign_in(&server, "admin", "correct horse").await.cookie();
+    let before = audit(&backend).await.len();
+    let answer = send(&server, post("/api/DeleteEverything", &cookie, "{}")).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.body);
+    assert_eq!(audit(&backend).await.len(), before);
+}
+
+/// Behind a proxy that is trusted, each client has its own count of guesses, and
+/// what a client says about itself does not give it a new one.
+#[tokio::test]
+async fn guesses_are_counted_by_the_address_the_proxy_saw() {
+    let options = Options {
+        trusted_proxies: relay_server::networks("10.0.0.1").unwrap(),
+        ..Options::default()
+    };
+    let (server, _, _dir) = server(options).await;
+    let guess = |peer: [u8; 4], forwarded: String, password: &str| {
+        let body = serde_json::json!({ "name": "admin", "password": password }).to_string();
+        let mut request = post("/api/sign-in", "", body);
+        request
+            .headers_mut()
+            .insert("x-forwarded-for", forwarded.parse().unwrap());
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from((peer, 4000))));
+        send(&server, request)
+    };
+    let proxy = [10, 0, 0, 1];
+    for i in 0..10 {
+        // A new made-up address each time, before the one the proxy saw.
+        let forwarded = format!("198.51.100.{i}, 203.0.113.7");
+        let answer = guess(proxy, forwarded, "wrong guess").await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    }
+    let again = guess(proxy, "198.51.100.99, 203.0.113.7".into(), "correct horse").await;
+    assert_eq!(again.status, StatusCode::TOO_MANY_REQUESTS);
+    // Somebody else behind the same proxy is not held back.
+    let other = guess(proxy, "203.0.113.8".into(), "correct horse").await;
+    assert_eq!(other.status, StatusCode::OK, "{}", other.body);
+    // Without the proxy in between, the header is not believed.
+    let stranger = [192, 0, 2, 1];
+    for i in 0..10 {
+        guess(stranger, format!("203.0.113.{i}"), "wrong guess").await;
+    }
+    let again = guess(stranger, "203.0.113.200".into(), "correct horse").await;
+    assert_eq!(again.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn each_user_has_preferences_of_their_own() {
+    let (server, backend, _dir) = server(Options::default()).await;
+    let admin = sign_in(&server, "admin", "correct horse").await.cookie();
+    ask(
+        &backend,
+        UserSave {
+            id: None,
+            name: "ann".into(),
+            password: Some("battery staple".into()),
+            admin: false,
+            can_add_clusters: false,
+            disabled: false,
+        },
+    )
+    .await;
+    let ann = sign_in(&server, "ann", "battery staple").await.cookie();
+    let set = |theme, language| PreferencesSet {
+        preferences: Preferences { theme, language },
+    };
+    let get = async |cookie: &str| -> Preferences {
+        let answer = send(&server, post("/api/PreferencesGet", cookie, "{}")).await;
+        serde_json::from_str(&answer.body).unwrap()
+    };
+    let save = async |cookie: &str, op: PreferencesSet| {
+        let body = serde_json::to_string(&op).unwrap();
+        let answer = send(&server, post("/api/PreferencesSet", cookie, body)).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    };
+    assert_eq!(get(&ann).await, Preferences::default());
+    save(&ann, set(Some(ThemeChoice::Dark), None)).await;
+    save(&ann, set(None, Some(Language::Portuguese))).await;
+    let chosen = get(&ann).await;
+    assert_eq!(chosen.theme, Some(ThemeChoice::Dark));
+    assert_eq!(chosen.language, Some(Language::Portuguese));
+    assert_eq!(get(&admin).await, Preferences::default());
+    // The desktop's are apart from all users', and are one.
+    for theme in [ThemeChoice::Light, ThemeChoice::System] {
+        ask(&backend, set(Some(theme), None)).await;
+    }
+    let local = ask(&backend, PreferencesGet {}).await;
+    assert_eq!(local.theme, Some(ThemeChoice::System));
+    assert_eq!(get(&ann).await, chosen);
 }

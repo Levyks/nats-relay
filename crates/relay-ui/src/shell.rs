@@ -1,10 +1,10 @@
 //! The window: who is signed in, the sidebar over the pages, the bar above them and
 //! the command palette.
 
+use crate::pages;
 use crate::relay::Relay;
 use crate::route::{Page, Route};
-use crate::{languages, pages};
-use relay_api::access::WhoAmI;
+use relay_api::access::{PreferencesGet, WhoAmI};
 use relay_api::clusters::{ClusterList, Link};
 use relay_api::{ApiError, ClusterId};
 use sagui::prelude::*;
@@ -52,20 +52,56 @@ pub fn root(relay: Relay) -> impl View {
             }
         }
     });
-    Effect::new(move || {
-        if let Some(who) = me.value() {
-            // Nothing of the one who was here is left for the next.
-            if who.is_none() {
-                relay.clusters.set(Vec::new());
-                relay.clusters_known.set(false);
-            }
-            relay.me.set_if_changed(who);
+    // What this person chose, asked once it is known who is here, for asking as
+    // nobody would say that the session ended.
+    let chosen = load(move || {
+        let ask = me
+            .value()
+            .flatten()
+            .map(|who| (who, relay.call(PreferencesGet {})));
+        async move {
+            Ok::<_, ApiError>(match ask {
+                Some((who, answer)) => Some((who, answer.await.ok())),
+                None => None,
+            })
         }
+    });
+    Effect::new(move || {
+        // Nothing of the one who was here is left for the next.
+        if let Some(None) = me.value() {
+            if relay.me.with_untracked(Option::is_some) {
+                relay.forget_preferences();
+            }
+            relay.clusters.set(Vec::new());
+            relay.clusters_known.set(false);
+            relay.me.set_if_changed(None);
+        }
+    });
+    // The first page shows with the choices already on.
+    Effect::new(move || {
+        let Some(Some((who, preferences))) = chosen.value() else {
+            return;
+        };
+        if me.value() != Some(Some(who.clone())) {
+            return;
+        }
+        let arrives = relay.me.with_untracked(Option::is_none);
+        if arrives && let Some(preferences) = preferences {
+            relay.apply(preferences);
+        }
+        relay.me.set_if_changed(Some(who));
     });
     let inside = me.view(move |who: Option<relay_api::access::Me>| match who {
         // Signing in and out both ask again who it is, by `me_changed`.
         None => pages::sign_in::screen(relay).boxed(),
-        Some(_) => stack![keep_clusters(relay), sidebar(relay), palette(relay)].boxed(),
+        Some(_) => dyn_view(
+            move || relay.me.with(Option::is_some),
+            move |&ready| match ready {
+                true => stack![keep_clusters(relay), sidebar(relay), palette(relay)].boxed(),
+                false => spacer().boxed(),
+            },
+        )
+        .boxed(),
     });
     Effect::new(move || {
         if relay.me_changed.get() > 0 {
@@ -142,7 +178,9 @@ fn items(relay: Relay) -> Vec<NavItem> {
         [
             nav_route(to(Page::Streams), n.streams)
                 .icon(icons::LAYERS)
-                .covers(under!(Page::Streams | Page::Stream(_) | Page::Messages(..))),
+                .covers(under!(
+                    Page::Streams | Page::Stream(..) | Page::Messages(..)
+                )),
             nav_route(to(Page::Consumers), n.consumers)
                 .icon(icons::USERS)
                 .covers(under!(Page::Consumers | Page::Consumer(..))),
@@ -266,7 +304,7 @@ fn cluster_page(relay: Relay, id: ClusterId, page: Page) -> AnyView {
         Page::Servers => pages::servers::list(relay, id).boxed(),
         Page::Server(name) => pages::servers::detail(relay, id, name).boxed(),
         Page::Streams => pages::streams::list(relay, id).boxed(),
-        Page::Stream(name) => pages::streams::detail(relay, id, name).boxed(),
+        Page::Stream(name, tab) => pages::streams::detail(relay, id, name, tab).boxed(),
         Page::Messages(name, seq) => pages::messages::screen(relay, id, name, seq).boxed(),
         Page::Consumers => pages::consumers::list(relay, id).boxed(),
         Page::Consumer(stream, name) => pages::consumers::detail(relay, id, stream, name).boxed(),
@@ -281,20 +319,7 @@ fn cluster_page(relay: Relay, id: ClusterId, page: Page) -> AnyView {
 
 /// Which of the two languages is on.
 fn language(relay: Relay) -> impl View {
-    let chosen = Binding::new(
-        move || {
-            relay
-                .locale
-                .with(|l| l.formats().language_tag.starts_with("pt"))
-        },
-        move |portuguese: bool| {
-            let [english, brazilian] = languages();
-            relay
-                .locale
-                .set(if portuguese { brazilian } else { english });
-        },
-    );
-    segmented([false, true], chosen)
+    segmented([false, true], relay.portuguese())
         .label(|portuguese| if *portuguese { "PT" } else { "EN" })
         .accessible_label(translations().top.language)
 }
@@ -382,8 +407,9 @@ fn bar(relay: Relay, wide: bool) -> impl View {
         ThemeMode::System => system.get(),
         mode => mode == ThemeMode::Dark,
     });
+    let chosen = relay.chosen_theme();
     let theme = move || {
-        relay.theme.set(if dark.get_untracked() {
+        chosen.set(if dark.get_untracked() {
             ThemeMode::Light
         } else {
             ThemeMode::Dark

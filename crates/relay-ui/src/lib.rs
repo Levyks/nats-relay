@@ -15,7 +15,7 @@ pub mod testing;
 
 pub use client::{Client, Reply, Sink, Transport};
 pub use relay::Relay;
-pub use route::{Page, Route};
+pub use route::{Page, Route, StreamTab};
 pub use shell::{root, theme};
 
 use sagui::localization::{Localization, packs};

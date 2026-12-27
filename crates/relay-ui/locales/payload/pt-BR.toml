@@ -36,3 +36,7 @@ from_stream = "pelo token do stream"
 from_stream_id = "o token do stream é o id da chamada"
 from_named = "citado nos frames de abertura"
 from_only = "suposição: a única chamada possível"
+
+[lab]
+open = "Abrir no Message lab"
+too_large = "Grande demais para abrir no lab."

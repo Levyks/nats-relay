@@ -8,7 +8,7 @@ use relay_api::{ApiError, ClusterId, Time};
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Lists ask for this many at most. The contract has no way to say that more exist.
+/// Lists ask for this many at most.
 pub(super) const MOST_LISTED: usize = 10_000;
 
 /// Where the JetStream of this cluster listens.
@@ -64,9 +64,11 @@ pub(super) async fn ask(nats: &Nats, subject: &str, body: &Value) -> Result<Valu
     read(&raw(nats, subject, body).await?)
 }
 
-/// Every entry of a paged list.
-pub(super) async fn pages(nats: &Nats, subject: &str, field: &str) -> Result<Vec<Value>> {
+/// The entries of a paged list, at most [`MOST_LISTED`], and whether there are
+/// more.
+pub(super) async fn pages(nats: &Nats, subject: &str, field: &str) -> Result<(Vec<Value>, bool)> {
     let mut all = Vec::new();
+    let mut more;
     loop {
         let mut answer = ask(nats, subject, &serde_json::json!({ "offset": all.len() })).await?;
         let total = answer["total"].as_u64().unwrap_or(0) as usize;
@@ -74,6 +76,7 @@ pub(super) async fn pages(nats: &Nats, subject: &str, field: &str) -> Result<Vec
             Some(Value::Array(page)) => page,
             _ => Vec::new(),
         };
+        more = total > MOST_LISTED;
         if page.is_empty() {
             break;
         }
@@ -82,8 +85,9 @@ pub(super) async fn pages(nats: &Nats, subject: &str, field: &str) -> Result<Vec
             break;
         }
     }
+    more |= all.len() > MOST_LISTED;
     all.truncate(MOST_LISTED);
-    Ok(all)
+    Ok((all, more))
 }
 
 /// `None` for what is not there, and for the zero time of NATS.

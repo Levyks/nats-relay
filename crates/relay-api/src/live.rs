@@ -59,6 +59,9 @@ pub enum LiveEvent {
     Dropped {
         count: u64,
     },
+    /// The way to the backend was lost for a while and is back. What passed in
+    /// between is missing. Told by the transport, never by the backend.
+    Interrupted,
     /// It is over, with the reason if it was not asked for.
     Ended {
         error: Option<ApiError>,

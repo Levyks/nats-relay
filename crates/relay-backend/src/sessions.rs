@@ -3,7 +3,7 @@
 
 use crate::schema::{Session, User, sessions, users};
 use crate::vault::random;
-use crate::{Backend, Result, now};
+use crate::{Backend, Result, audit, now};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use queria_sqlite::prelude::*;
@@ -132,6 +132,19 @@ impl Backend {
             .await
     }
 
+    /// Ends the session of one who signs out, which the audit log keeps.
+    pub async fn sign_out(&self, token: &str) -> Result<()> {
+        let who = self.session(token).await?;
+        let standing = self.standing(&who).await;
+        self.end_session(token).await?;
+        if let Ok(Some(standing)) = standing {
+            let action = "SignOut".into();
+            let none = String::new();
+            audit::write(self, standing.name, none.clone(), action, none, None).await;
+        }
+        Ok(())
+    }
+
     /// Ends every session of a user.
     pub async fn end_sessions(&self, user: UserId) -> Result<()> {
         let id = user.0;
@@ -180,6 +193,19 @@ impl Backend {
                 })
             })
             .await?;
+        if added {
+            // Not a person: the server makes it at its first start.
+            let action = "FirstAdmin".into();
+            audit::write(
+                self,
+                "server".into(),
+                String::new(),
+                action,
+                ADMIN.into(),
+                None,
+            )
+            .await;
+        }
         Ok((added && made).then_some(password))
     }
 }

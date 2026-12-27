@@ -2,6 +2,7 @@
 
 use crate::Relay;
 use crate::monitor_parts as parts;
+use crate::parts::interrupted;
 use crate::parts::{CARD_END, inset, page, title_row};
 use relay_api::monitor::{Event, EventPage, Problem, Severity};
 use relay_api::{ClusterId, Listen, LiveEvent};
@@ -51,6 +52,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
     let t = translations();
     let events = signal(Vec::<Event>::new());
     let lost = signal(0u64);
+    let broken = signal(false);
     let least = signal(Severity::Info);
     let selected = signal(None::<u64>);
     relay.listen(Listen::Events { cluster }, 512, move |batch| {
@@ -60,6 +62,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
             match event {
                 LiveEvent::Event(event) => new.push(event),
                 LiveEvent::Dropped { count } => left_out += count,
+                LiveEvent::Interrupted => broken.set(true),
                 _ => {}
             }
         }
@@ -166,6 +169,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
                     .title(t.failed)
                     .warning(),
             ),
+            interrupted(broken),
             show(
                 move || lost.get() > 0,
                 info_bar(move || t.lost(parts::count(relay, lost.get())).get()).warning(),

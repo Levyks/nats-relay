@@ -56,6 +56,29 @@ pub struct Grant {
     pub level: Level,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeChoice {
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "pt-BR")]
+    Portuguese,
+}
+
+/// What a person chose for the screens. `None` is what they never chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Preferences {
+    pub theme: Option<ThemeChoice>,
+    pub language: Option<Language>,
+}
+
 /// Something a person did through Relay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditEntry {
@@ -76,6 +99,11 @@ crate::op::ops! {
     WhoAmI {} -> Me, SignedIn;
     /// Signs out everywhere else as well.
     ChangePassword { current: String, new: String } -> (), SignedIn;
+
+    /// The caller's own; on the desktop those of the computer.
+    PreferencesGet {} -> Preferences, SignedIn;
+    /// Keeps what is given and leaves the rest as it was.
+    PreferencesSet { preferences: Preferences } -> (), SignedIn;
 
     UserList {} -> Vec<User>, Admin;
     /// Creates a user, or changes the one with `id`. `password` is required for a new
