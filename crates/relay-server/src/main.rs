@@ -1,0 +1,161 @@
+//! `relay-server`: the web console. Settings come from the environment, and all but
+//! the secrets also as flags.
+
+use relay_backend::{Backend, Config};
+use relay_server::{Options, Server};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+const USAGE: &str = "relay-server [--listen ADDRESS] [--data FOLDER] [--public-url URL] [--insecure-cookies]
+
+RELAY_LISTEN             where to listen, 127.0.0.1:8480 if not set
+RELAY_DATA               the folder of the database, relay-data if not set
+RELAY_PUBLIC_URL         the address people type, behind a proxy
+RELAY_INSECURE_COOKIES   1 to sign in over plain HTTP
+RELAY_SECRET_KEY         64 hex digits that encrypt the secrets; else a key file in the data folder
+RELAY_ADMIN_PASSWORD     the password of the user admin at the very first start
+RELAY_LOG                what to log, info if not set";
+
+struct Settings {
+    listen: String,
+    data: PathBuf,
+    options: Options,
+}
+
+fn variable(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+fn settings() -> Result<Option<Settings>, String> {
+    let mut out = Settings {
+        listen: variable("RELAY_LISTEN").unwrap_or_else(|| "127.0.0.1:8480".into()),
+        data: variable("RELAY_DATA")
+            .unwrap_or_else(|| "relay-data".into())
+            .into(),
+        options: Options {
+            public_url: variable("RELAY_PUBLIC_URL"),
+            insecure_cookies: variable("RELAY_INSECURE_COOKIES").as_deref() == Some("1"),
+            live_check: None,
+        },
+    };
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        let mut value = || arguments.next().ok_or(format!("{argument} needs a value"));
+        match argument.as_str() {
+            "--listen" => out.listen = value()?,
+            "--data" => out.data = value()?.into(),
+            "--public-url" => out.options.public_url = Some(value()?),
+            "--insecure-cookies" => out.options.insecure_cookies = true,
+            "--help" | "-h" => return Ok(None),
+            _ => return Err(format!("unknown argument {argument}\n\n{USAGE}")),
+        }
+    }
+    Ok(Some(out))
+}
+
+/// The key of `RELAY_SECRET_KEY`. An error never repeats what was given.
+fn key() -> Result<Option<[u8; 32]>, String> {
+    let Some(text) = variable("RELAY_SECRET_KEY") else {
+        return Ok(None);
+    };
+    let text = text.trim();
+    let wrong = || "RELAY_SECRET_KEY must be 64 hex digits".to_owned();
+    if text.len() != 64 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(wrong());
+    }
+    let mut key = [0; 32];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| wrong())?;
+    }
+    Ok(Some(key))
+}
+
+/// Ctrl+C, or the signal that stops a service or a container.
+async fn stopped() {
+    let interrupted = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate()).expect("signals can be heard");
+        tokio::select! {
+            _ = interrupted => {}
+            _ = terminate.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = interrupted.await;
+}
+
+async fn run(settings: Settings) -> Result<(), String> {
+    let backend = Backend::open(Config {
+        data_dir: settings.data,
+        key: key()?,
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    backend
+        .ensure_admin(variable("RELAY_ADMIN_PASSWORD"))
+        .await
+        .map_err(|error| format!("the first user: {error}"))?;
+    if settings.options.insecure_cookies {
+        tracing::warn!("cookies also go over plain HTTP");
+    }
+    let server = Server::new(backend, settings.options)?;
+    let listener = tokio::net::TcpListener::bind(&settings.listen)
+        .await
+        .map_err(|error| format!("cannot listen on {}: {error}", settings.listen))?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    tracing::info!("listening on http://{address}");
+    let (stopping, stop) = tokio::sync::oneshot::channel();
+    let closing = server.clone();
+    let service = server
+        .router()
+        .into_make_service_with_connect_info::<SocketAddr>();
+    let serve = axum::serve(listener, service).with_graceful_shutdown(async move {
+        stopped().await;
+        tracing::info!("stopping");
+        closing.stop();
+        let _ = stopping.send(());
+    });
+    // Requests under way get a while to finish, not for ever.
+    let patience = async {
+        let _ = stop.await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    };
+    tokio::select! {
+        served = serve => served.map_err(|error| error.to_string()),
+        () = patience => Ok(()),
+    }
+}
+
+fn main() -> ExitCode {
+    let filter =
+        tracing_subscriber::EnvFilter::try_from_env("RELAY_LOG").unwrap_or_else(|_| "info".into());
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .init();
+    let settings = match settings() {
+        Ok(Some(settings)) => settings,
+        Ok(None) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let outcome = tokio::runtime::Runtime::new()
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| runtime.block_on(run(settings)));
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}

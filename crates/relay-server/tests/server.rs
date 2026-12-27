@@ -1,0 +1,370 @@
+//! The server as a browser meets it.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use futures_util::{SinkExt as _, StreamExt as _};
+use relay_api::access::{GrantSet, UserSave};
+use relay_api::clusters::{Auth, ClusterAdd, ClusterConfig};
+use relay_api::live::{SocketAsk, SocketEvent};
+use relay_api::{ApiError, Caller, ClusterId, Level, Listen, LiveEvent, Op, UserId};
+use relay_backend::{Backend, Config};
+use relay_server::{Options, Server};
+use std::time::Duration;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _};
+use tower::ServiceExt as _;
+
+const HOST: &str = "relay.test";
+const ORIGIN: &str = "http://relay.test";
+
+async fn server(options: Options) -> (Server, Backend, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = Backend::open(Config {
+        data_dir: dir.path().to_owned(),
+        key: Some([1; 32]),
+    })
+    .await
+    .unwrap();
+    backend
+        .ensure_admin(Some("correct horse".into()))
+        .await
+        .unwrap();
+    (
+        Server::new(backend.clone(), options).unwrap(),
+        backend,
+        dir,
+    )
+}
+
+struct Answer {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    body: String,
+}
+
+impl Answer {
+    /// The cookie as a browser would send it back.
+    fn cookie(&self) -> String {
+        let set = self.headers[header::SET_COOKIE].to_str().unwrap();
+        set.split(';').next().unwrap().to_owned()
+    }
+}
+
+async fn send(server: &Server, request: Request<Body>) -> Answer {
+    let response = server.router().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 24)
+        .await
+        .unwrap();
+    Answer {
+        status,
+        headers,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+fn post(path: &str, cookie: &str, body: impl Into<Body>) -> Request<Body> {
+    Request::post(path)
+        .header(header::HOST, HOST)
+        .header(header::ORIGIN, ORIGIN)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::COOKIE, cookie)
+        .body(body.into())
+        .unwrap()
+}
+
+async fn sign_in(server: &Server, name: &str, password: &str) -> Answer {
+    let body = serde_json::json!({ "name": name, "password": password }).to_string();
+    send(server, post("/api/sign-in", "", body)).await
+}
+
+async fn who_am_i(server: &Server, cookie: &str) -> StatusCode {
+    send(server, post("/api/WhoAmI", cookie, "{}")).await.status
+}
+
+#[tokio::test]
+async fn the_cookie_is_closed_to_scripts_other_sites_and_plain_http() {
+    let (server, _, _dir) = server(Options::default()).await;
+    let answer = sign_in(&server, "admin", "correct horse").await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    let cookie = answer.headers[header::SET_COOKIE].to_str().unwrap();
+    for part in [
+        "__Host-relay_session=",
+        "; HttpOnly",
+        "; SameSite=Strict",
+        "; Path=/",
+        "; Secure",
+    ] {
+        assert!(cookie.contains(part), "{part} in {cookie}");
+    }
+    assert!(!cookie.contains("Domain"));
+    assert_eq!(who_am_i(&server, &answer.cookie()).await, StatusCode::OK);
+
+    let (insecure, _, _dir) = self::server(Options {
+        insecure_cookies: true,
+        ..Options::default()
+    })
+    .await;
+    let answer = sign_in(&insecure, "admin", "correct horse").await;
+    let cookie = answer.headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.starts_with("relay_session="), "{cookie}");
+    assert!(!cookie.contains("Secure"), "{cookie}");
+}
+
+#[tokio::test]
+async fn without_a_session_nothing_is_answered_and_signing_out_ends_it() {
+    let (server, _, _dir) = server(Options::default()).await;
+    assert_eq!(who_am_i(&server, "").await, StatusCode::UNAUTHORIZED);
+    let made_up = "__Host-relay_session=made-up";
+    assert_eq!(who_am_i(&server, made_up).await, StatusCode::UNAUTHORIZED);
+    let cookie = sign_in(&server, "admin", "correct horse").await.cookie();
+    let out = send(&server, post("/api/sign-out", &cookie, "{}")).await;
+    assert!(
+        out.headers[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .contains("Max-Age=0")
+    );
+    assert_eq!(who_am_i(&server, &cookie).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn other_origins_and_other_content_types_are_refused() {
+    let (server, _, _dir) = server(Options::default()).await;
+    let cookie = sign_in(&server, "admin", "correct horse").await.cookie();
+    let request = |origin: Option<&str>, kind: &str, path: &str| {
+        let mut request = Request::post(path)
+            .header(header::HOST, HOST)
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, kind);
+        if let Some(origin) = origin {
+            request = request.header(header::ORIGIN, origin);
+        }
+        request.body(Body::from("{}")).unwrap()
+    };
+    for path in ["/api/WhoAmI", "/api/sign-in", "/api/sign-out"] {
+        for origin in [
+            None,
+            Some("null"),
+            Some("http://evil.test"),
+            Some("http://relay.test.evil.test"),
+            Some("http://relay.test:81"),
+        ] {
+            let answer = send(&server, request(origin, "application/json", path)).await;
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{origin:?} {path}");
+        }
+        let form = request(Some(ORIGIN), "application/x-www-form-urlencoded", path);
+        assert_eq!(
+            send(&server, form).await.status,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+    }
+    let right = request(Some(ORIGIN), "application/json; charset=utf-8", "/api/WhoAmI");
+    assert_eq!(send(&server, right).await.status, StatusCode::OK);
+
+    // With a public address only that one counts.
+    let (public, _, _dir) = self::server(Options {
+        public_url: Some("https://console.example.com:443/".into()),
+        ..Options::default()
+    })
+    .await;
+    for (origin, status) in [
+        ("https://console.example.com", StatusCode::UNAUTHORIZED),
+        ("http://console.example.com", StatusCode::FORBIDDEN),
+        (ORIGIN, StatusCode::FORBIDDEN),
+    ] {
+        let answer = send(&public, request(Some(origin), "application/json", "/api/WhoAmI")).await;
+        assert_eq!(answer.status, status, "{origin}");
+    }
+}
+
+#[tokio::test]
+async fn guessing_a_password_is_slowed_down() {
+    let (server, _, _dir) = server(Options::default()).await;
+    for _ in 0..10 {
+        let answer = sign_in(&server, "admin", "wrong guess").await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    }
+    // Also the right one, or the answer would tell which it is.
+    let answer = sign_in(&server, "Admin", "correct horse").await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(answer.headers.contains_key(header::RETRY_AFTER));
+}
+
+#[tokio::test]
+async fn a_new_password_gives_a_new_session_and_ends_the_others() {
+    let (server, _, _dir) = server(Options::default()).await;
+    let here = sign_in(&server, "admin", "correct horse").await.cookie();
+    let there = sign_in(&server, "admin", "correct horse").await.cookie();
+    let body = r#"{"current":"correct horse","new":"battery staple"}"#;
+    let answer = send(&server, post("/api/ChangePassword", &here, body)).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    assert_eq!(who_am_i(&server, &answer.cookie()).await, StatusCode::OK);
+    assert_eq!(who_am_i(&server, &here).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(who_am_i(&server, &there).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn errors_keep_their_body_and_pages_their_headers() {
+    let (server, _, _dir) = server(Options::default()).await;
+    let cookie = sign_in(&server, "admin", "correct horse").await.cookie();
+    let answer = send(&server, post("/api/ClusterGet", &cookie, r#"{"cluster":7}"#)).await;
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    let error: ApiError = serde_json::from_str(&answer.body).unwrap();
+    assert!(matches!(error, ApiError::NotFound(_)));
+
+    let get = |path: &str| Request::get(path).body(Body::empty()).unwrap();
+    let health = send(&server, get("/healthz")).await;
+    assert_eq!(health.status, StatusCode::OK);
+    let page = send(&server, get("/c/1/streams/orders.v1")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(
+        page.headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
+    let policy = page.headers[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap();
+    assert!(policy.contains("frame-ancestors 'none'"));
+    assert!(policy.contains("'wasm-unsafe-eval'"));
+    assert_eq!(page.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(page.headers[header::REFERRER_POLICY], "no-referrer");
+    assert_eq!(
+        send(&server, get("/api/nothing/here")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let large = vec![b' '; 9 * 1024 * 1024];
+    let answer = send(&server, post("/api/WhoAmI", &cookie, large)).await;
+    assert_eq!(answer.status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+async fn ask<O: Op>(backend: &Backend, op: O) -> O::Out {
+    let body = serde_json::to_string(&op).unwrap();
+    let answer = backend.call(&Caller::Local, O::NAME, &body).await.unwrap();
+    serde_json::from_str(&answer).unwrap()
+}
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn open(address: &str, cookie: &str, origin: &str) -> Result<Socket, StatusCode> {
+    let mut request = format!("ws://{address}/api/live")
+        .into_client_request()
+        .unwrap();
+    let headers = request.headers_mut();
+    headers.insert("origin", origin.parse().unwrap());
+    headers.insert("cookie", cookie.parse().unwrap());
+    match tokio_tungstenite::connect_async(request).await {
+        Ok((socket, _)) => Ok(socket),
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => Err(response.status()),
+        Err(error) => panic!("{error}"),
+    }
+}
+
+/// The next event that ends a listener.
+async fn ending(socket: &mut Socket) -> SocketEvent {
+    let wait = async {
+        loop {
+            let message = socket.next().await.expect("the socket is open").unwrap();
+            if let Message::Text(text) = message {
+                let told: SocketEvent = serde_json::from_str(&text).unwrap();
+                if matches!(told.event, LiveEvent::Ended { .. }) {
+                    return told;
+                }
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .expect("it ends")
+}
+
+#[tokio::test]
+async fn a_live_socket_needs_a_session_and_ends_with_the_right_to_see() {
+    let options = Options {
+        live_check: Some(Duration::from_millis(100)),
+        insecure_cookies: true,
+        ..Options::default()
+    };
+    let (server, backend, _dir) = server(options).await;
+    // A cluster where nothing answers: listening is allowed all the same.
+    let config = ClusterConfig {
+        name: "orders".into(),
+        urls: vec!["nats://127.0.0.1:1".into()],
+        auth: Auth::None,
+        ..ClusterConfig::default()
+    };
+    let cluster: ClusterId = ask(&backend, ClusterAdd { config }).await;
+    let ann: UserId = ask(
+        &backend,
+        UserSave {
+            id: None,
+            name: "ann".into(),
+            password: Some("long enough".into()),
+            admin: false,
+            can_add_clusters: false,
+            disabled: false,
+        },
+    )
+    .await
+    .id;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let router = server.router();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let origin = format!("http://{address}");
+    let cookie = sign_in(&server, "ann", "long enough").await.cookie();
+
+    assert_eq!(
+        open(&address, "relay_session=no", &origin).await.err(),
+        Some(StatusCode::UNAUTHORIZED)
+    );
+    assert_eq!(
+        open(&address, &cookie, "http://evil.test").await.err(),
+        Some(StatusCode::FORBIDDEN)
+    );
+
+    let mut socket = open(&address, &cookie, &origin).await.unwrap();
+    let listen = |id| {
+        let what = Listen::Rates { cluster };
+        Message::text(serde_json::to_string(&SocketAsk::Listen { id, what }).unwrap())
+    };
+    // Without a grant there is no such cluster.
+    socket.send(listen(1)).await.unwrap();
+    let told = ending(&mut socket).await;
+    assert!(matches!(
+        told.event,
+        LiveEvent::Ended {
+            error: Some(ApiError::NotFound(_))
+        }
+    ));
+
+    let grant = |level| GrantSet {
+        cluster,
+        user: ann,
+        level,
+    };
+    ask(&backend, grant(Some(Level::View))).await;
+    socket.send(listen(2)).await.unwrap();
+    // What the listener does by itself is not of concern here, only that taking the
+    // right away ends one that runs. One that ended by itself is asked again.
+    ask(&backend, grant(None)).await;
+    let told = ending(&mut socket).await;
+    assert_eq!(told.id, 2);
+
+    ask(&backend, grant(Some(Level::View))).await;
+    backend.end_sessions(ann).await.unwrap();
+    let wait = async {
+        while let Some(Ok(message)) = socket.next().await {
+            if matches!(message, Message::Close(_)) {
+                break;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .expect("the socket closes");
+}
