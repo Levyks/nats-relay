@@ -351,9 +351,9 @@ async fn until(
             return calls;
         }
         assert!(tokio::time::Instant::now() < end, "{calls:#?}");
-        match tokio::time::timeout(Duration::from_millis(500), listener.next()).await {
-            Ok(Some(LiveEvent::Ended { error })) => panic!("{error:?}"),
-            _ => {}
+        let next = tokio::time::timeout(Duration::from_millis(500), listener.next()).await;
+        if let Ok(Some(LiveEvent::Ended { error })) = next {
+            panic!("{error:?}");
         }
     }
 }

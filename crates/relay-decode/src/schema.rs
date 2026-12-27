@@ -166,10 +166,10 @@ impl Schemas {
             "wrappers",
         ] {
             let name = format!("google/protobuf/{name}.proto");
-            if pool.get_file_by_name(&name).is_none() {
-                if let Ok(file) = GoogleFileResolver::new().open_file(&name) {
-                    let _ = pool.add_file_descriptor_proto(file.file_descriptor_proto().clone());
-                }
+            if pool.get_file_by_name(&name).is_none()
+                && let Ok(file) = GoogleFileResolver::new().open_file(&name)
+            {
+                let _ = pool.add_file_descriptor_proto(file.file_descriptor_proto().clone());
             }
         }
         let mut files = BTreeMap::new();
