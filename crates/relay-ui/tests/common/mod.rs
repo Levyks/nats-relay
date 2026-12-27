@@ -41,6 +41,8 @@ pub fn signed_in() -> Fake {
 pub fn open(fake: &Fake, route: Route, width: u32) -> (Relay, TestApp) {
     let relay = fake.relay();
     relay.router.replace(route);
+    // Figures follow this one: without it they would be in the language of the computer.
+    relay.locale.set(packs::english());
     let mut ui = TestApp::builder()
         .size(width, 800)
         .reduced_motion(true)
