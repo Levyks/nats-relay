@@ -3,6 +3,7 @@
 //! and from the server in a browser.
 
 mod client;
+mod monitor_parts;
 pub mod pages;
 mod parts;
 mod payload;

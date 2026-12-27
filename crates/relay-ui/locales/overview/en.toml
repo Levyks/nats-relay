@@ -1,0 +1,50 @@
+title = "Overview"
+live = "Live"
+paused = "Paused"
+interval = "Interval"
+failed = "The overview could not be read"
+unknown = "—"
+
+[card]
+servers = "Servers"
+answering = "Answering"
+missing = "{count} not answering"
+no_source = "No server figures"
+connections = "Connections"
+subscriptions = { one = "{count} subscription", other = "{count} subscriptions" }
+streams = "Streams"
+messages = { one = "{count} message", other = "{count} messages" }
+no_jetstream = "No JetStream"
+consumers = "Consumers"
+need = { one = "{count} needs attention", other = "{count} need attention" }
+fine = "No problems seen"
+since_open = "Since this page opened"
+
+[chart]
+messages = "Messages per second"
+bytes = "Bytes per second"
+inbound = "In"
+outbound = "Out"
+empty = "No samples yet. Relay records them while it watches the cluster."
+
+[attention]
+title = "Needs attention"
+none = "Nothing that Relay can see needs attention."
+events = "All events"
+more = "and {count} more"
+open = "Open"
+since = "for {time}"
+
+[servers]
+title = "Servers"
+all = "All servers"
+server = "Server"
+version = "Version"
+cpu = "CPU"
+memory = "Memory"
+connections = "Connections"
+slow = "Slow consumers"
+storage = "JetStream storage"
+uptime = "Uptime"
+leader = "Meta leader"
+none = "No server figures."

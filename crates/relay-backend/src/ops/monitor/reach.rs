@@ -176,12 +176,15 @@ async fn by_connections(
     Ok(Subs { found, complete })
 }
 
+/// Pairs of a stream, and its pattern or the name of a consumer.
+type Names = Vec<(String, String)>;
+
 /// The streams that would store it, and their consumers that would deliver it.
 pub(crate) fn stored(
     streams: &[StreamFact],
     consumers: &[ConsumerFact],
     subject: &str,
-) -> (Vec<(String, String)>, Vec<(String, String)>) {
+) -> (Names, Names) {
     let matching: Vec<(String, String)> = streams
         .iter()
         .filter_map(|s| {

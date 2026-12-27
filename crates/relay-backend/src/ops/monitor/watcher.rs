@@ -312,6 +312,9 @@ fn servers(varz: &Answers, jsz: Option<&Answers>) -> (Vec<Server>, Vec<String>) 
     (servers, peers)
 }
 
+/// Id, name and reason of a server that did not answer.
+type Gone = (String, String, String);
+
 /// Who is expected and did not answer. `errors` are what the sources said, which
 /// for an address cannot be matched with a name, so they are only added where
 /// they are more than the servers that are known to be missing.
@@ -320,7 +323,7 @@ fn absent(
     servers: &[Server],
     peers: &[String],
     errors: &[(String, String)],
-) -> (Vec<(String, String)>, Vec<(String, String, String)>) {
+) -> (Vec<(String, String)>, Vec<Gone>) {
     let now = Instant::now();
     for server in servers {
         let known = Known {
@@ -347,7 +350,7 @@ fn absent(
         own.or(errors.first())
             .map_or_else(|| "did not answer".to_owned(), |(_, error)| error.clone())
     };
-    let mut unreachable: Vec<(String, String, String)> = state
+    let mut unreachable: Vec<Gone> = state
         .known
         .iter()
         .filter(|(name, _)| !servers.iter().any(|s| &s.name == *name))

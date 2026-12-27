@@ -1,0 +1,36 @@
+[partial]
+title = "Showing partial data"
+servers = "{answered} of {all} servers answered."
+
+[severity]
+info = "Info"
+warning = "Warning"
+danger = "Serious"
+
+[about]
+cluster = "The cluster"
+server = "Server {name}"
+connection = "Connection {name}"
+stream = "Stream {name}"
+consumer = "Consumer {stream} / {name}"
+bucket = "Bucket {name}"
+
+[trouble]
+ack_limit = "It has {limit} unacknowledged messages, which is its limit. NATS delivers nothing more until some are acknowledged."
+backlog = "Its pending messages grew the whole time Relay looked: {pending} now, about {rate} more each second."
+replica_behind = "Its replica on {server} is {lag} operations behind."
+replica_offline = "Its replica on {server} is offline."
+no_leader = "It has no leader, so it accepts nothing until one is elected."
+storage = "Storage is {percent}% full: {used} of {limit}."
+slow_consumer = { one = "{count} connection was too slow and was dropped in the last five minutes.", other = "{count} connections were too slow and were dropped in the last five minutes." }
+unreachable = "It does not answer: {error}"
+
+[time]
+seconds = "{count} s"
+minutes = "{count} min"
+hours = "{hours} h {minutes} min"
+days = "{days} d {hours} h"
+utc = "{time} UTC"
+
+[unit]
+per_second = "{value}/s"

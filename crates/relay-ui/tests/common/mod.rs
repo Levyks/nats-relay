@@ -41,6 +41,9 @@ pub fn signed_in() -> Fake {
 pub fn open(fake: &Fake, route: Route, width: u32) -> (Relay, TestApp) {
     let relay = fake.relay();
     relay.router.replace(route);
+    // Not that of the computer: the screens write numbers as this one says.
+    let [english, _] = relay_ui::languages();
+    relay.locale.set(english);
     let mut ui = TestApp::builder()
         .size(width, 800)
         .reduced_motion(true)

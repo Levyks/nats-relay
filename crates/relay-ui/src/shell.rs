@@ -124,7 +124,9 @@ fn items(relay: Relay) -> Vec<NavItem> {
                 .covers(under!(Page::Subjects(_))),
             nav_route(to(Page::Connections), n.connections)
                 .icon(icons::CABLE)
-                .covers(under!(Page::Connections | Page::Connection(..))),
+                .covers(under!(
+                    Page::Connections | Page::Connection(..) | Page::ServerConnections(_)
+                )),
             nav_route(to(Page::Servers), n.servers)
                 .icon(icons::SERVER)
                 .covers(under!(Page::Servers | Page::Server(_))),
@@ -253,7 +255,8 @@ fn cluster_page(relay: Relay, id: ClusterId, page: Page) -> AnyView {
         Page::Events => pages::events::screen(relay, id).boxed(),
         Page::Live => pages::live::screen(relay, id).boxed(),
         Page::Subjects(subject) => pages::subjects::screen(relay, id, subject).boxed(),
-        Page::Connections => pages::connections::list(relay, id).boxed(),
+        Page::Connections => pages::connections::list(relay, id, None).boxed(),
+        Page::ServerConnections(name) => pages::connections::list(relay, id, Some(name)).boxed(),
         Page::Connection(server, cid) => pages::connections::detail(relay, id, server, cid).boxed(),
         Page::Servers => pages::servers::list(relay, id).boxed(),
         Page::Server(name) => pages::servers::detail(relay, id, name).boxed(),
