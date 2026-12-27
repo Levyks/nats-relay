@@ -1,11 +1,11 @@
 //! Messages as they pass on the subjects one asks for.
 
-use super::when::clock;
 use crate::Relay;
+use crate::parts::utc;
 use crate::payload::payload_view;
 use relay_api::live::LiveMessage;
 use relay_api::messages::{Payload, Reading};
-use relay_api::{ApiError, ClusterId, Listen, LiveEvent};
+use relay_api::{ApiError, ClusterId, Listen, LiveEvent, Time};
 use sagui::prelude::*;
 use sagui_icons as icons;
 use std::cell::Cell;
@@ -117,6 +117,13 @@ impl Feed {
         self.held.set(Vec::new());
         self.dropped.set(0);
     }
+}
+
+/// The time of day in UTC, to the millisecond.
+fn clock(time: Time) -> String {
+    let written = utc(time);
+    let of_day = written.split(' ').nth(1).unwrap_or_default();
+    format!("{of_day}.{:03}", time.0.rem_euclid(1000))
 }
 
 /// The subjects in what was typed.
@@ -448,6 +455,11 @@ mod tests {
         }
         assert_eq!((list.len(), gone), (1_000, 49_000));
         assert_eq!(list[0].seq, 49_000);
+    }
+
+    #[test]
+    fn times_are_told_to_the_millisecond() {
+        assert_eq!(clock(Time(1_798_373_071_250)), "12:04:31.250");
     }
 
     #[test]

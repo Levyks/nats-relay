@@ -21,7 +21,6 @@ pub(crate) mod sign_in;
 pub(crate) mod streams;
 pub(crate) mod subjects;
 pub(crate) mod users;
-mod when;
 
 use sagui::prelude::*;
 

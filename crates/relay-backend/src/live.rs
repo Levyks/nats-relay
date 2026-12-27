@@ -85,7 +85,7 @@ async fn run(backend: &Backend, who: &Caller, what: Listen, tap: Tap) -> Result<
     use crate::ops;
     match what {
         Listen::Messages { cluster, subjects } => {
-            ops::messages::listen(backend, cluster, subjects, tap).await
+            ops::messages::listen(backend, who, cluster, subjects, tap).await
         }
         Listen::Keys {
             cluster,

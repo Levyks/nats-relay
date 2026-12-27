@@ -14,7 +14,7 @@ const PRIVATE: &[&str] = &["DraftSave", "DraftDelete", "CallImport", "CallsClear
 pub(crate) fn is_noted(name: &str) -> bool {
     const VERBS: &[&str] = &[
         "Save", "Set", "Delete", "Create", "Update", "Purge", "Pause", "Put", "Add", "Change",
-        "Forget", "Publish", "Request",
+        "Forget", "Publish", "Request", "Restore",
     ];
     !PRIVATE.contains(&name) && VERBS.iter().any(|verb| name.contains(verb))
 }
@@ -24,7 +24,7 @@ pub(crate) fn is_noted(name: &str) -> bool {
 fn target(body: &Value) -> String {
     const NAMES: &[&str] = &[
         "stream", "consumer", "bucket", "key", "seq", "subject", "path", "name", "id", "user",
-        "level",
+        "level", "revision",
     ];
     let mut parts = Vec::new();
     for holder in [
@@ -128,6 +128,7 @@ mod tests {
                 "ClusterAbilities",
                 "MessageBody",
                 "EncodeDraft",
+                "KeyBody",
             ]
             .contains(name)
                 || [

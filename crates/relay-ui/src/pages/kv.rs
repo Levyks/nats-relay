@@ -2,8 +2,9 @@
 //! changes of the chosen key.
 
 use super::diff::{self, Line};
-use super::when::date_time;
-use crate::parts::{CARD_END, inset, page, panel, title_row, trail, under_tabs};
+use crate::parts::{
+    CARD_END, bytes, confirm, failure, inset, kept, page, panel, title_row, trail, under_tabs, utc,
+};
 use crate::payload::payload_view;
 use crate::{Page, Relay, Route};
 use relay_api::jetstream::Storage;
@@ -74,7 +75,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
         Column::number(t.entries, |b: &Bucket| b.entries as f64)
             .id("entries")
             .width(100.0),
-        Column::computed(t.size, |b: &Bucket| bytes(b.bytes))
+        Column::computed(t.size, move |b: &Bucket| bytes(relay, b.bytes))
             .id("size")
             .width(90.0)
             .hide_below(460),
@@ -115,20 +116,13 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
             .accessible_label(translations().filter_buckets)
             .width(240.0)
     };
-    let known = memo(move || buckets.value().is_some());
-    let body = either(
-        move || known.get(),
-        col![
-            refresh_failed(buckets),
-            panel(
-                || text(translations().buckets).heading(),
-                filter,
-                inset(buckets_table)
-            ),
-        ]
-        .gap(12)
-        .stretch(),
-        buckets.view(|_| row![]),
+    let body = kept(
+        buckets,
+        panel(
+            || text(translations().buckets).heading(),
+            filter,
+            inset(buckets_table),
+        ),
     );
     stack![
         page(
@@ -142,29 +136,6 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
         .title(t.create)
         .width(480.0),
     ]
-}
-
-/// Says that what is on screen is older than it looks.
-fn refresh_failed<T: Clone + PartialEq + 'static>(load: Load<T>) -> impl View {
-    let error = memo(move || load.value().and(load.error()));
-    show(
-        move || error.get().is_some(),
-        info_bar(move || {
-            translations()
-                .refresh_failed(error.get().unwrap_or_default())
-                .get()
-        })
-        .warning(),
-    )
-}
-
-fn bytes(n: u64) -> String {
-    match n {
-        0..1024 => format!("{n} B"),
-        1024..1_048_576 => format!("{:.1} KiB", n as f64 / 1024.0),
-        1_048_576..1_073_741_824 => format!("{:.1} MiB", n as f64 / 1_048_576.0),
-        _ => format!("{:.1} GiB", n as f64 / 1_073_741_824.0),
-    }
 }
 
 fn storage_name(storage: Storage) -> String {
@@ -262,10 +233,7 @@ fn bucket_form(
                 .placeholder(t.no_limit),
             storage_field,
             numeric_up_down(replicas).label(t.replicas).range(1, 5),
-            show(
-                move || save.error().is_some(),
-                info_bar(move || save.error().unwrap_or_default()).danger()
-            ),
+            failure(save),
             dialog_buttons((
                 button(t.cancel).on_click(move || open.set(false)),
                 submit_button(if new { t.create } else { t.save }),
@@ -298,10 +266,7 @@ fn bucket_form(
 enum Ask {
     Add,
     Edit,
-    Delete,
-    Purge,
     Settings,
-    DeleteBucket,
 }
 
 /// What the parts of a bucket's page share.
@@ -318,6 +283,10 @@ struct Place {
     /// Counts up to have the open key read again.
     version: RwSignal<u32>,
     asking: RwSignal<Option<Ask>>,
+    /// Whether a deletion, a purge or the end of the bucket is being asked about.
+    deleting: RwSignal<bool>,
+    purging: RwSignal<bool>,
+    dropping: RwSignal<bool>,
     /// The revisions of the open key, as last read.
     history: RwSignal<Vec<Revision>>,
 }
@@ -385,6 +354,9 @@ pub(crate) fn bucket(
         deleted: signal(false),
         version: signal(0),
         asking: signal(None),
+        deleting: signal(false),
+        purging: signal(false),
+        dropping: signal(false),
         history: signal(Vec::new()),
     };
     let buckets = load(move || relay.call(BucketList { cluster }));
@@ -412,7 +384,7 @@ pub(crate) fn bucket(
                 button(translations().delete_bucket)
                     .icon(icons::TRASH_2)
                     .quiet()
-                    .on_click(move || place.asking.set(Some(Ask::DeleteBucket))),
+                    .on_click(move || place.dropping.set(true)),
             ),
             show(
                 move || place.may(Level::Publish),
@@ -489,8 +461,22 @@ pub(crate) fn bucket(
         dialog(dialogs(Ask::Edit), move || editor(place, place.latest()))
             .title(t.edit_key)
             .width(560.0),
-        dialog(dialogs(Ask::Delete), move || confirm(place, false)).title(t.delete_title),
-        dialog(dialogs(Ask::Purge), move || confirm(place, true)).title(t.purge_title),
+        confirm(
+            place.deleting,
+            t.delete_title,
+            t.delete,
+            move || confirm_body(place, false),
+            || true,
+            move || remove(place, false),
+        ),
+        confirm(
+            place.purging,
+            t.purge_title,
+            t.purge,
+            move || confirm_body(place, true),
+            || true,
+            move || remove(place, true),
+        ),
         dialog(dialogs(Ask::Settings), move || {
             let open = signal(true);
             Effect::new(move || {
@@ -503,33 +489,38 @@ pub(crate) fn bucket(
         })
         .title(t.edit_bucket)
         .width(480.0),
-        dialog(dialogs(Ask::DeleteBucket), move || delete_bucket(place)).title(t.delete_bucket),
+        confirm(
+            place.dropping,
+            t.delete_bucket,
+            t.delete_bucket,
+            move || delete_bucket_body(place),
+            || true,
+            move || drop_bucket(place),
+        ),
     ]
 }
 
-fn delete_bucket(place: Place) -> impl View {
-    let t = translations();
+fn delete_bucket_body(place: Place) -> impl View {
+    col![
+        text(place.name()).monospace().bold().wrap(),
+        text(translations().delete_bucket_line).wrap(),
+    ]
+    .gap(12)
+    .stretch()
+}
+
+fn drop_bucket(place: Place) -> Action<(), ()> {
     let Place { relay, cluster, .. } = place;
-    let delete = task(move |()| {
+    task(move |()| {
         relay.call(BucketDelete {
             cluster,
             bucket: place.name(),
         })
     })
-    .on_success(move |()| relay.open(cluster, Page::Buckets))
-    .on_error(move |error| {
-        relay.toasts.danger(error);
-    });
-    col![
-        text(place.name()).monospace().bold().wrap(),
-        text(t.delete_bucket_line).wrap(),
-        dialog_buttons((
-            button(t.cancel).on_click(move || place.asking.set(None)),
-            button(t.delete_bucket).danger().action(delete),
-        )),
-    ]
-    .gap(14)
-    .stretch()
+    .on_success(move |()| {
+        place.dropping.set(false);
+        relay.open(cluster, Page::Buckets);
+    })
 }
 
 /// What is asked for: a change of any of these starts the list anew.
@@ -705,7 +696,6 @@ fn key_list(place: Place) -> impl View {
                     first.refresh();
                 }))
         ),
-        refresh_failed(first),
         listener,
     ]
     .gap(8)
@@ -749,10 +739,8 @@ fn key_list(place: Place) -> impl View {
             .selected(picked)
             .accessible_label(translations().keys)
     };
-    let waiting = first.view(|_| row![]);
-    let known = memo(move || first.value().is_some());
-    let rows = either(
-        move || known.get(),
+    let rows = kept(
+        first,
         dyn_view(
             move || tree_view.get(),
             move |&tree| {
@@ -763,7 +751,6 @@ fn key_list(place: Place) -> impl View {
                 }
             },
         ),
-        waiting,
     );
     let foot = col![
         show(
@@ -854,6 +841,16 @@ fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
     let present =
         memo(move || history.with(|h| h.first().is_some_and(|r| r.operation == Operation::Put)));
     let name = move || text(shown.clone()).heading().wrap();
+    // Only the beginning of a long value comes to the screen: saving that would
+    // cut it.
+    let cut = memo(move || {
+        history.with(|h| {
+            h.first()
+                .and_then(|r| r.value.as_ref())
+                .is_some_and(Payload::is_cut)
+        })
+    });
+    let save_as = download(place, key.clone());
     let actions = move || {
         let publish = move || present.get() && place.may(Level::Publish);
         wrap_panel((
@@ -861,25 +858,37 @@ fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
                 publish,
                 button(translations().edit)
                     .icon(icons::PENCIL)
+                    .enabled(move || !cut.get())
                     .on_click(ask(Ask::Edit)),
             ),
             show(
                 publish,
                 button(translations().delete)
                     .icon(icons::TRASH_2)
-                    .on_click(ask(Ask::Delete)),
+                    .on_click(move || place.deleting.set(true)),
+            ),
+            show(
+                move || present.get(),
+                button(translations().download)
+                    .icon(icons::DOWNLOAD)
+                    .busy(move || save_as.busy())
+                    .on_click(move || {
+                        let latest = place.latest().map(|r| r.revision);
+                        if let Some(revision) = latest {
+                            save_as.run(revision);
+                        }
+                    }),
             ),
             show(
                 move || history.with(|h| !h.is_empty()) && place.may(Level::Manage),
                 button(translations().purge)
                     .quiet()
-                    .on_click(ask(Ask::Purge)),
+                    .on_click(move || place.purging.set(true)),
             ),
         ))
         .spacing(8.0)
     };
     let subject = format!("$KV.{}.{key}", place.name());
-    let known = memo(move || revisions.value().is_some());
     let tabs = {
         let t = translations();
         tab_control(
@@ -895,8 +904,11 @@ fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
     scroll_viewer(
         col![
             title_row(460.0, name, actions),
-            refresh_failed(revisions),
-            either(move || known.get(), tabs, revisions.view(|_| row![])),
+            show(
+                move || present.get() && cut.get(),
+                info_bar(translations().edit_cut).warning()
+            ),
+            kept(revisions, tabs),
         ]
         .gap(12)
         .stretch()
@@ -917,7 +929,7 @@ fn revision_line(r: &Revision) -> String {
     format!(
         "{} · {}",
         translations().revision(r.revision).get(),
-        date_time(r.at)
+        utc(r.at)
     )
 }
 
@@ -949,13 +961,12 @@ fn history_tab(place: Place, key: String) -> impl View {
         let revision = picked.get()?;
         history.with(|h| h.iter().find(|r| r.revision == revision).cloned())
     });
-    let restore = task(move |(value, latest): (Vec<u8>, u64)| {
-        let size = value.len() as u64;
-        let answer = place.relay.call(KeyPut {
+    let restore = task(move |(revision, size, latest): (u64, u64, u64)| {
+        let answer = place.relay.call(KeyRestore {
             cluster: place.cluster,
             bucket: place.name(),
             key: key.clone(),
-            value: Blob(value),
+            revision,
             expect: Expect::Revision { revision: latest },
         });
         let key = key.clone();
@@ -978,7 +989,7 @@ fn history_tab(place: Place, key: String) -> impl View {
             .format(|n| format!("{n}"))
             .id("revision")
             .width(100.0),
-        Column::computed(t.time, |r: &Revision| date_time(r.at))
+        Column::computed(t.time, |r: &Revision| utc(r.at))
             .id("time")
             .flex(1.0),
         Column::view(t.operation, |row: Row<Revision>| {
@@ -1009,21 +1020,18 @@ fn history_tab(place: Place, key: String) -> impl View {
             let Some(value) = revision.value.clone() else {
                 return row![].boxed();
             };
-            let cut = value.is_cut();
-            let bytes = value.bytes.0.clone();
+            let (old, size) = (revision.revision, value.size);
             let may = revision.revision != latest && place.may(Level::Publish);
             let again = may.then(|| {
                 button(translations().restore)
                     .icon(icons::UNDO_2)
-                    .enabled(!cut)
                     .busy(move || restore.busy())
-                    .on_click(move || restore.run((bytes.clone(), latest)))
+                    .on_click(move || restore.run((old, size, latest)))
                     .boxed()
             });
             col![
                 text(revision_line(&revision)).bold(),
                 again.unwrap_or_else(|| row![].boxed()),
-                show(may && cut, text(translations().restore_cut).wrap().muted()),
                 payload_view(value),
             ]
             .gap(10)
@@ -1177,9 +1185,9 @@ fn details_tab(place: Place, subject: String) -> impl View {
             if let Some(latest) = latest {
                 list = list
                     .item(detail(t.revision_column, latest.revision.to_string()))
-                    .item(detail(t.time, date_time(latest.at)));
+                    .item(detail(t.time, utc(latest.at)));
                 if let Some(value) = &latest.value {
-                    list = list.item(detail(t.size, bytes(value.size)));
+                    list = list.item(detail(t.size, bytes(place.relay, value.size)));
                 }
             }
             list.lines()
@@ -1253,7 +1261,6 @@ fn editor(place: Place, read: Option<Revision>) -> impl View {
         None => String::new(),
     });
     let value = read.as_ref().and_then(|r| r.value.clone());
-    let cut = value.as_ref().is_some_and(Payload::is_cut);
     let json = value
         .as_ref()
         .is_some_and(|v| matches!(v.read, Reading::Json { .. }));
@@ -1358,19 +1365,27 @@ fn editor(place: Place, read: Option<Revision>) -> impl View {
                 .danger(),
             wrap_panel((
                 button(t.compare_mine).on_click(move || comparing.update(|c| *c = !*c)),
-                button(t.reload).on_click(move || {
-                    let Some(latest) = theirs.get_untracked() else {
-                        return;
-                    };
-                    let (text, how) = latest
-                        .value
-                        .as_ref()
-                        .map_or((String::new(), Written::Text), for_editing);
-                    body.set(text);
-                    written.set(how);
-                    had.set(Some(latest.revision));
-                    conflict.set(false);
-                }),
+                button(t.reload)
+                    .enabled(move || {
+                        theirs.with(|r| {
+                            !r.as_ref()
+                                .and_then(|r| r.value.as_ref())
+                                .is_some_and(Payload::is_cut)
+                        })
+                    })
+                    .on_click(move || {
+                        let Some(latest) = theirs.get_untracked() else {
+                            return;
+                        };
+                        let (text, how) = latest
+                            .value
+                            .as_ref()
+                            .map_or((String::new(), Written::Text), for_editing);
+                        body.set(text);
+                        written.set(how);
+                        had.set(Some(latest.revision));
+                        conflict.set(false);
+                    }),
                 button(t.overwrite).danger().on_click(move || {
                     let revision = theirs.with_untracked(|r| r.as_ref().map_or(0, |r| r.revision));
                     send(Expect::Revision { revision });
@@ -1431,15 +1446,11 @@ fn editor(place: Place, read: Option<Revision>) -> impl View {
                 },
                 info_bar(t.not_json).warning()
             ),
-            show(cut, info_bar(t.edit_cut).danger()),
-            show(
-                move || save.error().is_some(),
-                info_bar(move || save.error().unwrap_or_default()).danger()
-            ),
+            failure(save),
             panel,
             dialog_buttons((
                 button(t.cancel).on_click(move || place.asking.set(None)),
-                submit_button(t.save).enabled(memo(move || !cut && bytes.with(Option::is_some))),
+                submit_button(t.save).enabled(memo(move || bytes.with(Option::is_some))),
             )),
         ]
         .on_submit(move || {
@@ -1451,63 +1462,91 @@ fn editor(place: Place, read: Option<Revision>) -> impl View {
     )
 }
 
-fn confirm(place: Place, purge: bool) -> impl View {
+/// Saves the whole value of a revision in a file.
+fn download(place: Place, key: String) -> Action<u64, Blob> {
+    let Place { relay, cluster, .. } = place;
+    let toasts = relay.toasts;
+    let file = key.replace('/', "_");
+    task(move |revision: u64| {
+        relay.call(KeyBody {
+            cluster,
+            bucket: place.name(),
+            key: key.clone(),
+            revision,
+        })
+    })
+    .on_success(move |body| {
+        let done = move |result: Result<(), sagui::system::SystemError>| {
+            if result.is_ok() {
+                toasts.success(translations().done.get());
+            }
+        };
+        let name = format!("{file}.bin");
+        if let Err(error) =
+            sagui::system::save_file(&name, "application/octet-stream", body.0, done)
+        {
+            toasts.danger(error.to_string());
+        }
+    })
+    .on_error(move |error| {
+        toasts.danger(error);
+    })
+}
+
+fn confirm_body(place: Place, purge: bool) -> impl View {
     let t = translations();
+    let line = if purge { t.purge_line } else { t.delete_line };
+    col![
+        text(place.chosen.get_untracked().unwrap_or_default())
+            .monospace()
+            .bold()
+            .wrap(),
+        text(line).wrap(),
+    ]
+    .gap(12)
+    .stretch()
+}
+
+/// The deletion or purge of the open key, at the revision that is on screen now.
+fn remove(place: Place, purge: bool) -> Action<(), String> {
     let Place { relay, cluster, .. } = place;
     let key = place.chosen.get_untracked().unwrap_or_default();
     let revision = place.latest().map(|r| r.revision);
-    let act = {
-        let key = key.clone();
-        task(move |()| {
-            let bucket = place.name();
-            let expect =
-                revision.map_or(Expect::Anything, |revision| Expect::Revision { revision });
-            let (key, done) = (key.clone(), key.clone());
-            let answer = if purge {
-                relay.call(KeyPurge {
-                    cluster,
-                    bucket,
-                    key,
-                    expect,
-                })
-            } else {
-                relay.call(KeyDelete {
-                    cluster,
-                    bucket,
-                    key,
-                    expect,
-                })
-            };
-            async move { answer.await.map(|()| done) }
-        })
-        .on_success(move |key: String| {
-            place.asking.set(None);
-            let operation = if purge {
-                Operation::Purge
-            } else {
-                Operation::Delete
-            };
-            place.wrote(&key, revision.unwrap_or(0), operation, 0);
-            relay.toasts.success(translations().done.get());
-        })
-    };
-    let line = if purge { t.purge_line } else { t.delete_line };
-    col![
-        text(key).monospace().bold().wrap(),
-        text(line).wrap(),
-        show(
-            move || act.error().is_some(),
-            info_bar(move || act.error().unwrap_or_default()).danger()
-        ),
-        dialog_buttons((
-            button(t.cancel).on_click(move || place.asking.set(None)),
-            button(if purge { t.purge } else { t.delete })
-                .danger()
-                .action(act),
-        )),
-    ]
-    .gap(14)
-    .stretch()
+    task(move |()| {
+        let bucket = place.name();
+        let expect = revision.map_or(Expect::Anything, |revision| Expect::Revision { revision });
+        let (key, done) = (key.clone(), key.clone());
+        let answer = if purge {
+            relay.call(KeyPurge {
+                cluster,
+                bucket,
+                key,
+                expect,
+            })
+        } else {
+            relay.call(KeyDelete {
+                cluster,
+                bucket,
+                key,
+                expect,
+            })
+        };
+        async move { answer.await.map(|()| done) }
+    })
+    .on_success(move |key: String| {
+        if purge {
+            place.purging.set(false);
+        } else {
+            place.deleting.set(false);
+        }
+        let operation = if purge {
+            Operation::Purge
+        } else {
+            Operation::Delete
+        };
+        place.wrote(&key, revision.unwrap_or(0), operation, 0);
+        relay.toasts.success(translations().done.get());
+    })
 }
 
 #[cfg(test)]

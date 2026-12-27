@@ -87,3 +87,22 @@ fn on_production_nothing_leaves_before_one_says_yes() {
     ui.by_text("Stored in ORDERS at sequence 12.")
         .expect_count(1);
 }
+
+#[test]
+fn what_takes_the_right_to_manage_is_said_beforehand() {
+    let fake = answered().on::<ClusterList>(|_| {
+        let mut only_publishes = cluster(1, "prod");
+        only_publishes.level = relay_api::Level::Publish;
+        Ok(vec![only_publishes])
+    });
+    let (_, mut ui) = open(&fake, route(), 420);
+    ui.input("Subject").fill("$KV.FLAGS.theme");
+    ui.button("Publish").expect_enabled();
+    ui.input("Subject").fill("$JS.API.STREAM.PURGE.X");
+    ui.button("Publish").expect_disabled();
+    ui.button("Send request").expect_disabled();
+    ui.by_role(sagui::headless::Role::Status)
+        .name("A subject that begins with $ (other than a key of a bucket) or a Nats-Rollup header can change what NATS keeps. Sending this takes the right to manage the cluster.")
+        .expect_count(1);
+    ui.expect_no_overflow();
+}

@@ -19,8 +19,9 @@ use queria_sqlite::prelude::*;
 use relay_api::live::LiveMessage;
 use relay_api::messages::*;
 use relay_api::{ApiError, Blob, Caller, ClusterId, Gate, Handle, LiveEvent, Needs, Time, UserId};
-use std::sync::Arc;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
@@ -106,15 +107,7 @@ struct Outgoing {
 impl Backend {
     async fn outgoing(&self, who: &Caller, cluster: ClusterId, draft: &Draft) -> Result<Outgoing> {
         check_subject(&draft.subject, false)?;
-        // A request to the API of JetStream or of the servers changes what is there,
-        // as a rollup header does, so publishing alone is not enough for these.
-        let manages = draft.subject.starts_with("$JS.")
-            || draft.subject.starts_with("$SYS.")
-            || draft
-                .headers
-                .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case("Nats-Rollup"));
-        if manages {
+        if needs_manage(&draft.subject, &draft.headers) {
             self.allow(who, Needs::Manage, Some(cluster)).await?;
         }
         let headers = headers_map(&draft.headers)?;
@@ -251,12 +244,18 @@ impl Handle<EncodeDraft> for Backend {
     }
 }
 
+impl Writer {
+    fn sees(&self, draft: &DraftRow) -> bool {
+        draft.shared || draft.owner_id == self.id
+    }
+}
+
 /// Who asks, as drafts see it.
 struct Writer {
     /// `None` on the desktop.
     id: Option<i64>,
-    /// May change what is another's.
-    all: bool,
+    /// Administers, and so may change what others share.
+    admin: bool,
 }
 
 #[queries]
@@ -268,7 +267,7 @@ impl Backend {
                 Caller::User(UserId(id)) => Some(*id),
                 _ => None,
             },
-            all: standing.is_none_or(|s| s.admin),
+            admin: standing.is_none_or(|s| s.admin),
         })
     }
 
@@ -287,18 +286,16 @@ impl Backend {
     /// The draft `id` of a cluster, if the caller may change it.
     async fn own_draft(&self, writer: &Writer, cluster: ClusterId, id: i64) -> Result<DraftRow> {
         let found = self.drafts_of(cluster).await?;
-        let found = found.into_iter().find(|d| d.id == id);
+        // Another's private draft is not said to exist, to anybody.
+        let found = found.into_iter().find(|d| d.id == id && writer.sees(d));
         let missing = || ApiError::NotFound("There is no such draft.".into());
         let draft = found.ok_or_else(missing)?;
-        if writer.all || draft.owner_id == writer.id {
+        if writer.admin || draft.owner_id == writer.id {
             Ok(draft)
-        } else if draft.shared {
+        } else {
             Err(ApiError::Forbidden(
                 "Only who saved a draft, or an administrator, may change it.".into(),
             ))
-        } else {
-            // Another's private draft is not said to exist.
-            Err(missing())
         }
     }
 }
@@ -306,11 +303,10 @@ impl Backend {
 impl Handle<DraftList> for Backend {
     async fn handle(&self, who: &Caller, op: DraftList) -> Result<Vec<SavedDraft>> {
         let writer = self.writer(who).await?;
-        let local = matches!(who, Caller::Local);
         let rows = self.drafts_of(op.cluster).await?;
         Ok(rows
             .into_iter()
-            .filter(|d| local || d.shared || d.owner_id == writer.id)
+            .filter(|d| writer.sees(d))
             .filter_map(|d| {
                 Some(SavedDraft {
                     id: d.id,
@@ -399,6 +395,70 @@ impl Handle<DraftDelete> for Backend {
     }
 }
 
+/// The most watches of messages at once, of one caller and of everybody. Each has a
+/// connection of its own to NATS.
+const WATCHES_EACH: usize = 8;
+const WATCHES: usize = 64;
+
+/// Who watches, and how often. `None` is the person at the desktop.
+#[derive(Default)]
+pub(crate) struct Watches(Mutex<HashMap<Option<i64>, usize>>);
+
+/// A place among the watches, given back when it is dropped.
+struct Watch {
+    backend: Backend,
+    who: Option<i64>,
+}
+
+impl Watch {
+    fn take(backend: &Backend, who: &Caller) -> Result<Self> {
+        let who = match who {
+            Caller::User(UserId(id)) => Some(*id),
+            _ => None,
+        };
+        let mut all = backend.watches.0.lock().unwrap();
+        let own = all.get(&who).copied().unwrap_or(0);
+        if own >= WATCHES_EACH {
+            return Err(ApiError::Unavailable(format!(
+                "You watch messages in {WATCHES_EACH} places already. Stop one of them, or \
+                 close its tab, to watch here."
+            )));
+        }
+        if all.values().sum::<usize>() >= WATCHES {
+            return Err(ApiError::Unavailable(format!(
+                "Relay watches messages for {WATCHES} screens already, which is the most. \
+                 Somebody has to stop watching, or close a tab of live messages, first."
+            )));
+        }
+        all.insert(who, own + 1);
+        drop(all);
+        Ok(Self {
+            backend: backend.clone(),
+            who,
+        })
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let mut all = self.backend.watches.0.lock().unwrap();
+        if let Some(own) = all.get_mut(&self.who) {
+            *own -= 1;
+            if *own == 0 {
+                all.remove(&self.who);
+            }
+        }
+    }
+}
+
+/// The server's refusal of a subscription, naming the subject.
+fn refusal(error: &str) -> ApiError {
+    let subject = error.split('"').nth(1).unwrap_or("a subject of this watch");
+    ApiError::Forbidden(format!(
+        "NATS does not let this connection subscribe to {subject}. Watching stopped."
+    ))
+}
+
 /// A message as it came, already cut.
 struct Arrived {
     at: Time,
@@ -477,6 +537,7 @@ async fn read_all(
 
 pub(crate) async fn listen(
     backend: &Backend,
+    who: &Caller,
     cluster: ClusterId,
     subjects: Vec<String>,
     tap: Tap,
@@ -487,7 +548,8 @@ pub(crate) async fn listen(
     for subject in &subjects {
         check_subject(subject, true)?;
     }
-    let nats = own_connection(backend, cluster).await?;
+    let _place = Watch::take(backend, who)?;
+    let mut nats = own_connection(backend, cluster).await?;
     let mut subscriptions = Vec::new();
     for subject in subjects {
         // Never a queue group: that would take messages from those who work on them.
@@ -519,6 +581,10 @@ pub(crate) async fn listen(
                 None => return Ok(()),
             },
             _ = tick.tick() => None,
+            // The server answers a subscription it does not allow with an error.
+            Ok(()) = nats.refused.changed() => {
+                return Err(refusal(&nats.refused.borrow()));
+            }
         };
         tap.left_out(dropped.swap(0, Ordering::Relaxed));
         // What passed while the connection was away is gone, and not counted.
@@ -532,8 +598,14 @@ pub(crate) async fn listen(
         };
         let headers = headers_of(message.headers.as_ref());
         let subject = message.subject.to_string();
-        let mut payload =
-            read_payload(backend, cluster, &subject, &headers, &message.payload).await;
+        // A cut through the middle of a character would read as bytes.
+        let readable = match std::str::from_utf8(&message.payload) {
+            Err(error) if error.error_len().is_none() && size > BODY as u64 => {
+                &message.payload[..error.valid_up_to()]
+            }
+            _ => &message.payload[..],
+        };
+        let mut payload = read_payload(backend, cluster, &subject, &headers, readable).await;
         payload.size = size;
         let (preview, format) = preview(&payload);
         nr += 1;
@@ -557,7 +629,7 @@ pub(crate) async fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{Cluster, User};
+    use crate::schema::{Cluster, Grant, User};
     use crate::tests::backend;
 
     fn message(length: usize) -> async_nats::Message {
@@ -671,7 +743,7 @@ mod tests {
         };
         assert_eq!(names(ann.clone()).await, ["private", "shared"]);
         assert_eq!(names(bob.clone()).await, ["shared"]);
-        assert_eq!(names(Caller::Local).await, ["private", "shared"]);
+        assert_eq!(names(Caller::Local).await, ["shared"], "nor the desktop");
 
         let refused = backend.handle(&bob, save(Some(shared), "mine", true)).await;
         assert!(
@@ -690,12 +762,141 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(names(ann.clone()).await, ["kept", "private"]);
+        // Not even the administrator sees or touches what another keeps to themselves.
+        assert_eq!(names(root.clone()).await, ["kept"]);
+        for who in [&root, &Caller::Local] {
+            let changed = backend.handle(who, save(Some(private), "mine", true)).await;
+            assert!(matches!(changed, Err(ApiError::NotFound(_))), "{changed:?}");
+            let deleted = backend.handle(who, delete(private)).await;
+            assert!(matches!(deleted, Err(ApiError::NotFound(_))), "{deleted:?}");
+        }
         // The administrator changed it, and it is still the one who saved it first.
         backend.handle(&ann, delete(shared)).await.unwrap();
+        backend.handle(&ann, delete(private)).await.unwrap();
+        assert!(names(ann).await.is_empty());
+    }
+
+    #[tokio::test]
+    #[queries]
+    async fn what_changes_nats_takes_the_right_to_manage() {
+        let (backend, _dir) = backend().await;
         backend
-            .handle(&Caller::Local, delete(private))
+            .store
+            .run(|db| {
+                for (id, name, admin) in [(1, "root", true), (2, "pat", false)] {
+                    insert!(User {
+                        id,
+                        name,
+                        password: "",
+                        admin,
+                        created_ms: 0
+                    })
+                    .run(db)?;
+                }
+                for (id, name, read_only) in [(1, "open", false), (2, "sealed", true)] {
+                    insert!(Cluster {
+                        id,
+                        name,
+                        // Nothing listens here: what gets past the rights cannot connect.
+                        config: r#"{"name":"x","urls":["nats://127.0.0.1:1"],"auth":{"kind":"none"},"system":{"kind":"none"},"monitoring":[],"tls_ca":null,"js_domain":null,"production":false,"read_only":false}"#,
+                        read_only,
+                        created_ms: 0
+                    })
+                    .run(db)?;
+                    insert!(Grant {
+                        user_id: 2,
+                        cluster_id: id,
+                        level: "publish"
+                    })
+                    .run(db)?;
+                }
+                Ok(())
+            })
             .await
             .unwrap();
-        assert!(names(ann).await.is_empty());
+        let [root, pat] = [1, 2].map(|id| Caller::User(UserId(id)));
+        let send = async |who: &Caller, cluster: i64, subject: &str, header: Option<&str>| {
+            let cluster = ClusterId(cluster);
+            let draft = Draft {
+                subject: subject.into(),
+                headers: header
+                    .map(|h| (h.into(), "sub".into()))
+                    .into_iter()
+                    .collect(),
+                ..Draft::default()
+            };
+            let publish = Publish {
+                cluster,
+                draft: draft.clone(),
+                confirm: false,
+            };
+            let request = Request {
+                cluster,
+                draft,
+                timeout_ms: 100,
+            };
+            let mut answers = Vec::new();
+            for (name, body) in [
+                ("Publish", serde_json::to_string(&publish)),
+                ("Request", serde_json::to_string(&request)),
+            ] {
+                answers.push(backend.call(who, name, &body.unwrap()).await.unwrap_err());
+            }
+            answers
+        };
+        let refused =
+            |answers: &[ApiError]| answers.iter().all(|a| matches!(a, ApiError::Forbidden(_)));
+        let closed = [
+            ("$JS.API.STREAM.PURGE.X", None),
+            ("$JS.hub.API.STREAM.DELETE.X", None),
+            ("$JS.ACK.S.C.1.2.3.4.5", None),
+            ("$SYS.REQ.SERVER.PING", None),
+            ("$ANYTHING.x", None),
+            ("$KV.bucket", None),
+            ("$O.bucket.C.x", None),
+            ("orders.new", Some("Nats-Rollup")),
+            ("orders.new", Some("nats-ROLLUP")),
+        ];
+        for (subject, header) in closed {
+            let answers = send(&pat, 1, subject, header).await;
+            assert!(refused(&answers), "{subject} {header:?}: {answers:?}");
+            // Read-only holds for the administrator too.
+            let answers = send(&root, 2, subject, header).await;
+            assert!(refused(&answers), "{subject} {header:?}: {answers:?}");
+        }
+        for subject in ["orders.new", "$KV.bucket.key", "$KV.bucket.a.b"] {
+            let answers = send(&pat, 1, subject, None).await;
+            assert!(!refused(&answers), "{subject}: {answers:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn places_to_watch_are_limited_and_given_back() {
+        let (backend, _dir) = backend().await;
+        let user = |id| Caller::User(UserId(id));
+        let mut held = Vec::new();
+        for id in 0..8 {
+            for _ in 0..WATCHES_EACH {
+                held.push(Watch::take(&backend, &user(id)).unwrap());
+            }
+            let ninth = Watch::take(&backend, &user(id)).err();
+            assert!(matches!(ninth, Some(ApiError::Unavailable(_))), "{ninth:?}");
+        }
+        assert_eq!(held.len(), WATCHES);
+        let full = Watch::take(&backend, &Caller::Local).err();
+        assert!(matches!(full, Some(ApiError::Unavailable(_))), "{full:?}");
+        held.pop();
+        held.push(Watch::take(&backend, &Caller::Local).unwrap());
+        held.clear();
+        assert!(backend.watches.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_refused_subscription_is_named() {
+        let error = refusal("nats: Permissions Violation for Subscription to \"secret.>\"");
+        assert!(
+            matches!(&error, ApiError::Forbidden(t) if t.contains("secret.>")),
+            "{error}"
+        );
     }
 }

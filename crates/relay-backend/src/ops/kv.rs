@@ -13,7 +13,7 @@ use async_nats::jetstream::{ErrorCode, Message};
 use futures_util::StreamExt as _;
 use relay_api::jetstream::{Replica, Storage};
 use relay_api::kv::*;
-use relay_api::{ApiError, Caller, ClusterId, Handle, LiveEvent, Time};
+use relay_api::{ApiError, Blob, Caller, ClusterId, Handle, LiveEvent, Time};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -561,30 +561,70 @@ fn exists(revision: u64) -> ApiError {
     ))
 }
 
+/// Writes `value` to a key as far as `expect` allows, and answers the new revision.
+async fn write(store: &kv::Store, key: &str, value: bytes::Bytes, expect: Expect) -> Result<u64> {
+    match expect {
+        Expect::New => match store.create(key, value).await {
+            Ok(revision) => Ok(revision),
+            Err(error) if error.kind() == kv::CreateErrorKind::AlreadyExists => {
+                let now = current(store, key).await?;
+                Err(exists(now.map_or(0, |(revision, _)| revision)))
+            }
+            Err(error) => Err(nats(with_source(&error))),
+        },
+        Expect::Revision { revision } => match store.update(key, value, revision).await {
+            Ok(new) => Ok(new),
+            Err(error) => Err(update_failed(store, key, revision, error).await),
+        },
+        Expect::Anything => store
+            .put(key, value)
+            .await
+            .map_err(|error| nats(with_source(&error))),
+    }
+}
+
 impl Handle<KeyPut> for Backend {
     async fn handle(&self, _: &Caller, op: KeyPut) -> Result<u64> {
         check_key(&op.key)?;
         let nats_ = self.nats(op.cluster).await?;
         let store = store_of(&nats_, &op.bucket).await?;
-        let value = bytes::Bytes::from(op.value.0);
-        match op.expect {
-            Expect::New => match store.create(&op.key, value).await {
-                Ok(revision) => Ok(revision),
-                Err(error) if error.kind() == kv::CreateErrorKind::AlreadyExists => {
-                    let now = current(&store, &op.key).await?;
-                    Err(exists(now.map_or(0, |(revision, _)| revision)))
-                }
-                Err(error) => Err(nats(with_source(&error))),
-            },
-            Expect::Revision { revision } => match store.update(&op.key, value, revision).await {
-                Ok(new) => Ok(new),
-                Err(error) => Err(update_failed(&store, &op.key, revision, error).await),
-            },
-            Expect::Anything => store
-                .put(&op.key, value)
-                .await
-                .map_err(|error| nats(with_source(&error))),
-        }
+        write(&store, &op.key, op.value.0.into(), op.expect).await
+    }
+}
+
+/// The value of one kept revision of a key, all of it.
+async fn kept_value(store: &kv::Store, key: &str, revision: u64) -> Result<bytes::Bytes> {
+    check_key(key)?;
+    let found = store
+        .entry_for_revision(key, revision)
+        .await
+        .map_err(nats)?;
+    match found {
+        Some(entry) if entry.operation == kv::Operation::Put => Ok(entry.value),
+        Some(_) => Err(ApiError::Invalid(format!(
+            "Revision {revision} is a deletion and has no value."
+        ))),
+        None => Err(ApiError::NotFound(format!(
+            "Revision {revision} of this key is no longer kept."
+        ))),
+    }
+}
+
+impl Handle<KeyRestore> for Backend {
+    async fn handle(&self, _: &Caller, op: KeyRestore) -> Result<u64> {
+        let nats_ = self.nats(op.cluster).await?;
+        let store = store_of(&nats_, &op.bucket).await?;
+        let value = kept_value(&store, &op.key, op.revision).await?;
+        write(&store, &op.key, value, op.expect).await
+    }
+}
+
+impl Handle<KeyBody> for Backend {
+    async fn handle(&self, _: &Caller, op: KeyBody) -> Result<Blob> {
+        let nats_ = self.nats(op.cluster).await?;
+        let store = store_of(&nats_, &op.bucket).await?;
+        let value = kept_value(&store, &op.key, op.revision).await?;
+        Ok(Blob(value.to_vec()))
     }
 }
 

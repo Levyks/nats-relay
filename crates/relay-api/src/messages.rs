@@ -111,6 +111,20 @@ pub struct SavedDraft {
     pub changed: Time,
 }
 
+/// Whether sending this takes the right to manage, for it can change what NATS
+/// keeps or how it runs: every subject whose first part begins with `$`, but the
+/// keys of a bucket (`$KV.<bucket>.<key>`), and a rollup header, which lets a
+/// message take the place of those before it.
+pub fn needs_manage(subject: &str, headers: &[(String, String)]) -> bool {
+    let mut parts = subject.split('.');
+    let first = parts.next().unwrap_or_default();
+    let key_of_a_bucket = first == "$KV" && parts.count() >= 2;
+    (first.starts_with('$') && !key_of_a_bucket)
+        || headers
+            .iter()
+            .any(|(name, _)| name.trim().eq_ignore_ascii_case("Nats-Rollup"))
+}
+
 crate::op::ops! {
     /// With `confirm`, waits for a stream to store it.
     Publish { cluster: ClusterId, draft: Draft, confirm: bool } -> Published, Publish;

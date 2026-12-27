@@ -29,6 +29,11 @@ impl Drop for Server {
 }
 
 async fn server() -> Option<Server> {
+    server_with(None).await
+}
+
+/// A server, with a configuration file holding `config` if there is one.
+async fn server_with(config: Option<&str>) -> Option<Server> {
     let Ok(program) = std::env::var("RELAY_TEST_NATS_SERVER") else {
         eprintln!("RELAY_TEST_NATS_SERVER is not set: nothing is tried against a server.");
         return None;
@@ -42,7 +47,13 @@ async fn server() -> Option<Server> {
     };
     let (port, monitor) = (free(), free());
     let store = tempfile::tempdir().unwrap();
-    let process = Command::new(program)
+    let mut command = Command::new(program);
+    if let Some(config) = config {
+        let file = store.path().join("server.conf");
+        std::fs::write(&file, config).unwrap();
+        command.arg("-c").arg(file);
+    }
+    let process = command
         .args(["-a", "127.0.0.1", "-js", "-p", &port.to_string()])
         .args(["-m", &monitor.to_string(), "-sd"])
         .arg(store.path())
@@ -509,7 +520,7 @@ async fn watching_cuts_bodies_and_ends_with_the_listener() {
     seen.sort_by(|a, b| a.subject.cmp(&b.subject));
     assert_eq!(seen[0].size, 40_000);
     assert_eq!(seen[0].body.0.len(), 16 * 1024);
-    assert_eq!(seen[1].format, "json");
+    assert_eq!(seen[1].format, "JSON");
     assert_eq!(seen[1].preview, "{ \"n\": 1 }");
     let mut numbers: Vec<_> = seen.iter().map(|m| m.nr).collect();
     numbers.sort();
@@ -700,4 +711,162 @@ impl Relay {
         .await
         .unwrap()
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_large_value_is_restored_whole_and_written_down() {
+    let Some(server) = server().await else { return };
+    let relay = relay(&server).await;
+    relay
+        .ask(BucketCreate {
+            cluster: CLUSTER,
+            config: bucket(),
+        })
+        .await
+        .unwrap();
+    // More than a screen ever gets.
+    let large = "é".repeat(Payload::SHOWN);
+    let old = relay.put("k", &large, Expect::New).await.unwrap();
+    let now = relay.put("k", "small", Expect::Anything).await.unwrap();
+    let restore = |revision, expect| KeyRestore {
+        cluster: CLUSTER,
+        bucket: "FLAGS".into(),
+        key: "k".into(),
+        revision,
+        expect,
+    };
+    let stale = relay
+        .ask(restore(old, Expect::Revision { revision: old }))
+        .await;
+    assert!(matches!(stale, Err(ApiError::Conflict(_))), "{stale:?}");
+    let new = relay
+        .ask(restore(old, Expect::Revision { revision: now }))
+        .await
+        .unwrap();
+    let body = |revision| KeyBody {
+        cluster: CLUSTER,
+        bucket: "FLAGS".into(),
+        key: "k".into(),
+        revision,
+    };
+    assert_eq!(relay.ask(body(new)).await.unwrap().0, large.as_bytes());
+    let none = relay.ask(restore(9999, Expect::Anything)).await;
+    assert!(matches!(none, Err(ApiError::NotFound(_))), "{none:?}");
+    // A revision of another key is not to be had through this one.
+    let other = relay.put("other", "theirs", Expect::New).await.unwrap();
+    let none = relay.ask(body(other)).await;
+    assert!(matches!(none, Err(ApiError::NotFound(_))), "{none:?}");
+
+    let written = relay
+        .backend
+        .store()
+        .run(|db| relay_backend::schema::audit().order_by(|a| a.id).to_vec(db))
+        .await
+        .unwrap();
+    let restored: Vec<_> = written
+        .iter()
+        .filter(|row| row.action == "KeyRestore" && row.error.is_none())
+        .map(|row| row.target.as_str())
+        .collect();
+    assert_eq!(restored, [format!("FLAGS / k / revision {old}")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn watches_are_limited_and_given_back_when_they_end() {
+    let Some(server) = server().await else { return };
+    let relay = relay(&server).await;
+    let watch = || Listen::Messages {
+        cluster: CLUSTER,
+        subjects: vec!["limit.>".into()],
+    };
+    let listen = async || relay.backend.listen(&Caller::Local, watch()).await.unwrap();
+    let mut all = Vec::new();
+    for _ in 0..8 {
+        let mut listener = listen().await;
+        assert_eq!(next(&mut listener).await, LiveEvent::Started);
+        all.push(listener);
+    }
+    let LiveEvent::Ended { error } = next(&mut listen().await).await else {
+        panic!("no ninth")
+    };
+    assert!(matches!(error, Some(ApiError::Unavailable(_))), "{error:?}");
+    drop(all.pop());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(next(&mut listen().await).await, LiveEvent::Started);
+}
+
+#[queries]
+async fn watch_refused(backend: &Backend, port_url: &str) -> Vec<LiveEvent> {
+    use relay_api::clusters::{Auth, Secret};
+    let config = serde_json::to_string(&ClusterConfig {
+        name: "denied".into(),
+        urls: vec![format!("nats://{port_url}")],
+        ..ClusterConfig::default()
+    })
+    .unwrap();
+    let mut with_user: ClusterConfig = serde_json::from_str(&config).unwrap();
+    // The password is kept in the configuration here; Relay keeps it sealed.
+    with_user.auth = Auth::Password {
+        user: "relay".into(),
+        password: Secret::New("secret".into()),
+    };
+    let config = serde_json::to_string(&with_user).unwrap();
+    backend
+        .store()
+        .run(move |db| {
+            insert!(Cluster {
+                id: 1,
+                name: "denied",
+                config,
+                created_ms: 0
+            })
+            .run(db)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let watch = Listen::Messages {
+        cluster: CLUSTER,
+        subjects: vec!["open.>".into(), "private.>".into()],
+    };
+    let mut listener = backend.listen(&Caller::Local, watch).await.unwrap();
+    let mut events = Vec::new();
+    loop {
+        let event = next(&mut listener).await;
+        let over = matches!(event, LiveEvent::Ended { .. });
+        events.push(event);
+        if over {
+            return events;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_denied_subscription_ends_the_watch_and_names_the_subject() {
+    let config = r#"
+        authorization {
+            users: [
+                { user: relay, password: secret,
+                  permissions: { subscribe: { deny: ["private.>"] } } }
+            ]
+        }
+    "#;
+    let Some(server) = server_with(Some(config)).await else {
+        return;
+    };
+    let data = tempfile::tempdir().unwrap();
+    let backend = Backend::open(Config {
+        data_dir: data.path().to_owned(),
+        key: Some([1; 32]),
+    })
+    .await
+    .unwrap();
+    let events = watch_refused(&backend, &server.url).await;
+    let Some(LiveEvent::Ended {
+        error: Some(ApiError::Forbidden(text)),
+    }) = events.last()
+    else {
+        panic!("{events:?}")
+    };
+    assert!(text.contains("private.>"), "{text}");
 }

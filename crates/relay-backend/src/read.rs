@@ -1,63 +1,58 @@
-//! Reads message bodies. A simple form: the decode slice replaces it.
+//! Reads a message body as well as it can be read without knowing its type.
+//!
+//! The decode slice replaces the inside of [`read_payload`] with Protobuf support;
+//! the signature stays.
 
 use crate::Backend;
 use relay_api::messages::{Payload, Reading};
 use relay_api::{Blob, ClusterId};
 
-/// The longest preview, in characters.
-const PREVIEW: usize = 200;
+/// How much of a body goes into a line of a list.
+const LINE: usize = 160;
 
 pub(crate) async fn read_payload(
-    _backend: &Backend,
-    _cluster: ClusterId,
-    _subject: &str,
-    _headers: &[(String, String)],
+    backend: &Backend,
+    cluster: ClusterId,
+    subject: &str,
+    headers: &[(String, String)],
     body: &[u8],
 ) -> Payload {
-    let shown = &body[..body.len().min(Payload::SHOWN)];
-    let read = if shown.is_empty() {
+    let _ = (backend, cluster, subject, headers);
+    plain(body)
+}
+
+/// Empty, JSON, text or binary.
+fn plain(body: &[u8]) -> Payload {
+    let read = if body.is_empty() {
         Reading::Empty
     } else {
-        match text_of(shown, shown.len() < body.len()) {
-            Some(text) => match serde_json::from_str::<serde_json::Value>(text) {
-                Ok(value) if value.is_object() || value.is_array() => Reading::Json {
-                    text: serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.into()),
-                },
-                _ => Reading::Text { text: text.into() },
+        match std::str::from_utf8(body) {
+            Ok(text) if is_json(text) => Reading::Json {
+                text: cut(indent(text)),
             },
-            None => Reading::Binary,
+            Ok(text) if !text.chars().any(is_odd) => Reading::Text {
+                text: cut(text.to_owned()),
+            },
+            _ => Reading::Binary,
         }
     };
     Payload {
         size: body.len() as u64,
-        bytes: Blob(shown.to_vec()),
+        bytes: Blob(body[..body.len().min(Payload::SHOWN)].to_vec()),
         read,
         steps: Vec::new(),
     }
 }
 
-/// The bytes as text, if they are one. A cut may go through the last character.
-fn text_of(bytes: &[u8], cut: bool) -> Option<&str> {
-    let text = match std::str::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(error) if cut && error.error_len().is_none() => {
-            std::str::from_utf8(&bytes[..error.valid_up_to()]).ok()?
-        }
-        Err(_) => return None,
-    };
-    let control = |c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t');
-    (!text.chars().any(control)).then_some(text)
-}
-
-/// One line of a body, and its format.
+/// A line of the body, and what it was read as.
 pub(crate) fn preview(payload: &Payload) -> (String, String) {
     let (text, format) = match &payload.read {
-        Reading::Empty => ("", "empty"),
-        Reading::Json { text } => (text.as_str(), "json"),
+        Reading::Empty => ("", "Empty"),
+        Reading::Json { text } => (text.as_str(), "JSON"),
         Reading::Text { text } => {
-            // A JSON body that was cut no longer parses.
+            // JSON of which only the beginning is here no longer parses.
             let json = payload.is_cut() && text.trim_start().starts_with(['{', '[']);
-            (text.as_str(), if json { "json" } else { "text" })
+            (text.as_str(), if json { "JSON" } else { "Text" })
         }
         Reading::Protobuf {
             type_name,
@@ -67,23 +62,139 @@ pub(crate) fn preview(payload: &Payload) -> (String, String) {
             messages.first().map_or("", String::as_str),
             type_name.as_str(),
         ),
-        Reading::Binary => ("", "binary"),
-        Reading::Failed { error, .. } => (error.as_str(), "failed"),
+        Reading::Binary => ("", "Binary"),
+        Reading::Failed { error, .. } => (error.as_str(), "Failed"),
     };
+    (one_line(text), format.to_owned())
+}
+
+fn one_line(text: &str) -> String {
     let mut line = String::new();
-    let mut length = 0;
-    for word in text.split_whitespace() {
-        if length >= PREVIEW {
+    let mut count = 0;
+    let mut space = false;
+    for c in text.chars() {
+        if c.is_whitespace() || c.is_control() {
+            space = count > 0;
+            continue;
+        }
+        if count >= LINE {
+            line.push('\u{2026}');
             break;
         }
-        if !line.is_empty() {
+        if space {
             line.push(' ');
-            length += 1;
+            count += 1;
+            space = false;
         }
-        for c in word.chars().take(PREVIEW.saturating_sub(length)) {
-            line.push(c);
-            length += 1;
+        line.push(c);
+        count += 1;
+    }
+    line
+}
+
+fn is_odd(c: char) -> bool {
+    c.is_control() && !matches!(c, '\n' | '\r' | '\t')
+}
+
+fn is_json(text: &str) -> bool {
+    let start = text.trim_start();
+    (start.starts_with('{') || start.starts_with('['))
+        && serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
+}
+
+fn cut(mut text: String) -> String {
+    if text.len() > Payload::SHOWN {
+        let mut end = Payload::SHOWN;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text
+}
+
+/// Indents valid JSON without reading it into values, so that the order of the fields
+/// and the digits of the numbers stay as they were sent.
+pub(crate) fn indent(json: &str) -> String {
+    let mut out = String::with_capacity(json.len() * 3 / 2);
+    let mut depth = 0usize;
+    let mut chars = json.chars().peekable();
+    fn line(out: &mut String, depth: usize) {
+        out.push('\n');
+        // A body of nothing but brackets must not grow without end.
+        for _ in 0..depth.min(64) {
+            out.push_str("  ");
         }
     }
-    (line, format.to_owned())
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                out.push(c);
+                while let Some(c) = chars.next() {
+                    out.push(c);
+                    match c {
+                        '\\' => out.extend(chars.next()),
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+            }
+            '{' | '[' => {
+                out.push(c);
+                while chars.peek().is_some_and(|c| c.is_whitespace()) {
+                    chars.next();
+                }
+                match chars.peek() {
+                    Some('}' | ']') => out.extend(chars.next()),
+                    _ => {
+                        depth += 1;
+                        line(&mut out, depth);
+                    }
+                }
+            }
+            '}' | ']' => {
+                depth = depth.saturating_sub(1);
+                line(&mut out, depth);
+                out.push(c);
+            }
+            ',' => {
+                out.push(c);
+                line(&mut out, depth);
+            }
+            ':' => out.push_str(": "),
+            c if c.is_whitespace() => {}
+            c => out.push(c),
+        }
+        if out.len() > Payload::SHOWN * 2 {
+            break;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_is_indented_in_its_own_order() {
+        let payload = plain(br#"{"z":1,"a":[],"big":12345678901234567890,"s":"{,\""}"#);
+        let Reading::Json { text } = &payload.read else {
+            panic!("{payload:?}")
+        };
+        assert_eq!(
+            text,
+            "{\n  \"z\": 1,\n  \"a\": [],\n  \"big\": 12345678901234567890,\n  \"s\": \"{,\\\"\"\n}"
+        );
+        assert_eq!(preview(&payload).1, "JSON");
+    }
+
+    #[test]
+    fn text_bytes_and_nothing_are_told_apart() {
+        assert_eq!(plain(b"").read, Reading::Empty);
+        assert_eq!(preview(&plain(b"two\nlines")).0, "two lines");
+        assert_eq!(plain(&[0, 1, 255]).read, Reading::Binary);
+        let long = plain(&vec![b'a'; Payload::SHOWN + 5]);
+        assert!(long.is_cut());
+    }
 }

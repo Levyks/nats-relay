@@ -151,3 +151,52 @@ fn a_change_by_somebody_else_is_told_and_overwriting_is_at_what_was_seen() {
         ]
     );
 }
+
+#[test]
+fn a_cut_value_cannot_be_edited_and_is_restored_by_the_backend() {
+    let fake = answered()
+        .on::<KeyHistory>(|_| {
+            let mut latest = revision(1842, "only the beginning");
+            let mut older = revision(1700, "also only the beginning");
+            for r in [&mut latest, &mut older] {
+                if let Some(value) = &mut r.value {
+                    value.size = 1_000_000;
+                }
+            }
+            Ok(vec![latest, older])
+        })
+        .on::<KeyRestore>(|_| Ok(1843));
+    for width in [1280, 420] {
+        let (_, mut ui) = open(&fake, key_route(), width);
+        ui.button("Edit").expect_disabled();
+        ui.button("Download").expect_visible();
+        ui.expect_no_overflow();
+        ui.assert_accessible();
+    }
+    let (_, mut ui) = open(&fake, key_route(), 1280);
+    ui.tab("History").click();
+    ui.run_tasks();
+    ui.by_text("1700").click();
+    ui.run_tasks();
+    ui.button("Restore as a new revision").scroll_into_view();
+    ui.button("Restore as a new revision").click();
+    ui.run_tasks();
+    let asked = fake.asked::<KeyRestore>();
+    assert_eq!(asked[0].revision, 1700);
+    assert_eq!(asked[0].expect, Expect::Revision { revision: 1842 });
+    assert!(fake.asked::<KeyPut>().is_empty());
+}
+
+#[test]
+fn a_deletion_is_asked_about_and_happens_at_the_revision_on_screen() {
+    let fake = answered().on::<KeyDelete>(|_| Ok(()));
+    let (_, mut ui) = open(&fake, key_route(), 420);
+    ui.button("Delete").click();
+    ui.run_tasks();
+    assert!(fake.asked::<KeyDelete>().is_empty());
+    ui.expect_no_overflow();
+    ui.dialog("Delete this key?").button("Delete").click();
+    ui.run_tasks();
+    let asked = fake.asked::<KeyDelete>();
+    assert_eq!(asked[0].expect, Expect::Revision { revision: 1842 });
+}

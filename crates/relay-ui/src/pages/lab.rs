@@ -1,11 +1,10 @@
 //! The message lab: write a message, publish it or ask with it, and keep drafts.
 
 use super::cli::{self, Sent, Shell};
-use super::when::date_time;
 use crate::Relay;
-use crate::parts::{CARD_END, inset, page, panel, title_row};
+use crate::parts::{CARD_END, confirm, failure, inset, kept, page, panel, title_row, utc};
 use crate::payload::payload_view;
-use relay_api::messages::{Reply, *};
+use relay_api::messages::{Reply, needs_manage, *};
 use relay_api::{ApiError, ClusterId, Level};
 use sagui::prelude::*;
 use sagui_icons as icons;
@@ -201,7 +200,18 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
     let commands = signal(false);
     let saving = signal(false);
     let deleting = signal(false);
-    let may = memo(move || relay.may(cluster, Level::Publish));
+    let publishes = memo(move || relay.may(cluster, Level::Publish));
+    // The same rule as the backend's: it decides, this only says it beforehand.
+    let manages = memo(move || {
+        let headers = lab.headers.with(|all| {
+            all.iter()
+                .map(|h| (h.name.clone(), h.value.clone()))
+                .collect::<Vec<_>>()
+        });
+        lab.subject.with(|s| needs_manage(s.trim(), &headers))
+    });
+    let may =
+        memo(move || publishes.get() && (!manages.get() || relay.may(cluster, Level::Manage)));
     let empty = memo(move || lab.subject.with(|s| s.trim().is_empty()));
     let buttons = wrap_panel((
         button(translations().publish)
@@ -277,7 +287,11 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
                     .width(220.0),
             ))
             .spacing(16.0),
-            show(move || !may.get(), info_bar(t.cannot_send).warning()),
+            show(move || !publishes.get(), info_bar(t.cannot_send).warning()),
+            show(
+                move || publishes.get() && !may.get(),
+                info_bar(t.needs_manage).warning()
+            ),
             buttons,
         ]
         .gap(12)
@@ -330,7 +344,17 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
         dialog(saving, move || save_form(lab, drafts, saving, deleting))
             .title(t.save_draft)
             .width(440.0),
-        dialog(deleting, move || delete_form(lab, drafts, deleting)).title(t.delete_draft),
+        confirm(
+            deleting,
+            t.delete_draft,
+            t.delete,
+            move || {
+                let name = lab.kept.get_untracked().map(|k| k.name).unwrap_or_default();
+                text(translations().delete_draft_line(name)).wrap()
+            },
+            || true,
+            move || delete_draft(lab, drafts, deleting),
+        ),
     ]
 }
 
@@ -401,7 +425,7 @@ fn result(lab: Lab, busy: impl IntoReactive<bool> + 'static) -> impl View {
                 None => text(t.nothing_yet).muted().boxed(),
                 Some(Outcome::Published(sent)) => published(sent).boxed(),
                 Some(Outcome::Answered(reply)) => answered(reply).boxed(),
-                Some(Outcome::Failed(error)) => failure(error).boxed(),
+                Some(Outcome::Failed(error)) => in_words(error).boxed(),
             }
         },
     );
@@ -477,7 +501,7 @@ fn answered(reply: &Reply) -> impl View + use<> {
     .stretch()
 }
 
-fn failure(error: &ApiError) -> impl View + use<> {
+fn in_words(error: &ApiError) -> impl View + use<> {
     let t = translations();
     let (title, line) = match error {
         ApiError::NoResponders => (t.no_responders.get(), t.no_responders_line.get()),
@@ -625,10 +649,7 @@ fn save_form(
     form![
         text_input(name).label(t.draft_name).required(),
         checkbox(t.share, shared),
-        show(
-            move || save.error().is_some(),
-            info_bar(move || save.error().unwrap_or_default()).danger()
-        ),
+        failure(save),
         wrap_panel((
             delete,
             as_new,
@@ -640,14 +661,12 @@ fn save_form(
     .on_submit(move || save.run(id))
 }
 
-fn delete_form(lab: Lab, drafts: Load<Vec<SavedDraft>>, open: RwSignal<bool>) -> impl View {
-    let t = translations();
-    let kept = lab.kept.get_untracked();
-    let name = kept.as_ref().map(|k| k.name.clone()).unwrap_or_default();
-    let delete = task(move |id: i64| {
+fn delete_draft(lab: Lab, drafts: Load<Vec<SavedDraft>>, open: RwSignal<bool>) -> Action<(), ()> {
+    let id = lab.kept.get_untracked().map(|k| k.id);
+    task(move |()| {
         lab.relay.call(DraftDelete {
             cluster: lab.cluster,
-            id,
+            id: id.unwrap_or_default(),
         })
     })
     .on_success(move |()| {
@@ -655,22 +674,6 @@ fn delete_form(lab: Lab, drafts: Load<Vec<SavedDraft>>, open: RwSignal<bool>) ->
         open.set(false);
         drafts.refresh();
     })
-    .on_error(move |error| {
-        lab.relay.toasts.danger(error);
-    });
-    col![
-        text(t.delete_draft_line(name)).wrap(),
-        dialog_buttons((
-            button(t.cancel).on_click(move || open.set(false)),
-            button(t.delete).danger().on_click(move || {
-                if let Some(kept) = &kept {
-                    delete.run(kept.id);
-                }
-            }),
-        )),
-    ]
-    .gap(14)
-    .stretch()
 }
 
 fn saved_drafts(lab: Lab, drafts: Load<Vec<SavedDraft>>) -> impl View {
@@ -709,7 +712,7 @@ fn saved_drafts(lab: Lab, drafts: Load<Vec<SavedDraft>>) -> impl View {
         .id("shared")
         .width(130.0)
         .hide_below(480),
-        Column::computed(t.changed, |d: &SavedDraft| date_time(d.changed))
+        Column::computed(t.changed, |d: &SavedDraft| utc(d.changed))
             .id("changed")
             .width(210.0)
             .hide_below(720),
@@ -732,17 +735,12 @@ fn saved_drafts(lab: Lab, drafts: Load<Vec<SavedDraft>>) -> impl View {
         })
         .activate_on_click()
         .accessible_label(t.drafts);
-    col![
-        show(
-            move || drafts.error().is_some(),
-            info_bar(move || drafts.error().unwrap_or_default()).danger()
-        ),
+    kept(
+        drafts,
         panel(
             || text(translations().drafts).heading(),
             || row![],
-            inset(list)
+            inset(list),
         ),
-    ]
-    .gap(8)
-    .stretch()
+    )
 }

@@ -1,0 +1,5 @@
+loading = "Loading…"
+failed = "Could not load"
+retry = "Try again"
+stale = "Could not refresh. What you see may be old."
+cancel = "Cancel"

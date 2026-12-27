@@ -9,7 +9,7 @@ use relay_api::{ApiError, ClusterId};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, watch};
 
 /// How long to wait for a connection, and for most answers.
 pub(crate) const PATIENCE: Duration = Duration::from_secs(5);
@@ -24,6 +24,8 @@ pub(crate) struct Nats {
     /// Without secrets.
     pub config: ClusterConfig,
     link: Arc<Mutex<Link>>,
+    /// The last thing the server refused this connection for lack of permission.
+    pub refused: watch::Receiver<String>,
 }
 
 impl Nats {
@@ -136,10 +138,18 @@ impl Backend {
     /// Connects with a configuration that has its secrets.
     pub(crate) async fn connect(&self, id: ClusterId, config: ClusterConfig) -> Result<Nats> {
         let link = Arc::new(Mutex::new(Link::Connecting));
-        let client = dial(&config, &config.auth, link.clone()).await?;
+        let (refuse, refused) = watch::channel(String::new());
+        let client = dial(&config, &config.auth, link.clone(), refuse).await?;
         let system = match &config.system {
             Auth::None => None,
-            auth => match dial(&config, auth, Arc::new(Mutex::new(Link::Connecting))).await {
+            auth => match dial(
+                &config,
+                auth,
+                Arc::new(Mutex::new(Link::Connecting)),
+                watch::channel(String::new()).0,
+            )
+            .await
+            {
                 Ok(client) => Some(client),
                 Err(error) => {
                     tracing::warn!(cluster = id.0, %error, "the system account");
@@ -166,11 +176,17 @@ impl Backend {
             system,
             config,
             link,
+            refused,
         })
     }
 }
 
-async fn dial(config: &ClusterConfig, auth: &Auth, link: Arc<Mutex<Link>>) -> Result<Client> {
+async fn dial(
+    config: &ClusterConfig,
+    auth: &Auth,
+    link: Arc<Mutex<Link>>,
+    refused: watch::Sender<String>,
+) -> Result<Client> {
     let invalid = |what: &str| ApiError::Invalid(what.to_owned());
     let secret = |secret: &Secret| match secret {
         Secret::New(text) => Ok(text.clone()),
@@ -194,7 +210,8 @@ async fn dial(config: &ClusterConfig, auth: &Auth, link: Arc<Mutex<Link>>) -> Re
         .request_timeout(Some(PATIENCE))
         .event_callback(move |event| {
             let link = link.clone();
-            async move { follow(&link, event) }
+            let refused = refused.clone();
+            async move { follow(&link, &refused, event) }
         });
     if let Some(pem) = &config.tls_ca {
         options = options.tls_client_config(tls(pem)?);
@@ -228,7 +245,7 @@ fn tls(pem: &str) -> Result<async_nats::rustls::ClientConfig> {
     ))
 }
 
-fn follow(link: &Mutex<Link>, event: Event) {
+fn follow(link: &Mutex<Link>, refused: &watch::Sender<String>, event: Event) {
     let mut link = link.lock().unwrap();
     match event {
         Event::Connected => {
@@ -248,6 +265,10 @@ fn follow(link: &Mutex<Link>, event: Event) {
                     error: "The connection was lost.".into(),
                 };
             }
+        }
+        Event::ServerError(error) if error.to_string().contains("Permissions Violation") => {
+            tracing::debug!(%error, "nats");
+            refused.send_replace(error.to_string());
         }
         other => tracing::debug!(%other, "nats"),
     }

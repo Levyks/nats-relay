@@ -43,6 +43,7 @@ pub struct Inner {
     pub(crate) store: Store,
     pub(crate) vault: Vault,
     pub(crate) hub: Hub,
+    pub(crate) watches: ops::messages::Watches,
     pub(crate) data_dir: PathBuf,
 }
 
@@ -71,6 +72,7 @@ impl Backend {
             store,
             vault,
             hub: Hub::default(),
+            watches: Default::default(),
             data_dir: config.data_dir,
         })))
     }
