@@ -1,17 +1,251 @@
 //! A message body on screen, the same wherever one is shown.
 
-use relay_api::messages::{Payload, Reading};
+use crate::parts::under_tabs;
+use relay_api::messages::{Payload, Reading, Step};
 use sagui::prelude::*;
+use sagui_extras::hex_view;
+use std::fmt::Write as _;
+use std::rc::Rc;
+
+sagui_i18n::load! {
+    en: "locales/payload/en.toml",
+    pt_br: "locales/payload/pt-BR.toml",
+}
 
 /// Shows a body as it was read, with its bytes and how it was read a tab away.
+// The pages that list messages show their bodies with it.
+#[allow(dead_code)]
 pub fn payload_view(payload: Payload) -> impl View {
-    // The decode slice builds the real one.
-    let shown = match payload.read {
-        Reading::Json { text } | Reading::Text { text } => text,
-        Reading::Protobuf { messages, .. } => messages.join("\n"),
-        Reading::Empty => String::new(),
-        Reading::Binary => format!("{} bytes", payload.size),
-        Reading::Failed { error, .. } => error,
+    let t = translations().body;
+    let payload = Rc::new(payload);
+    let tab = signal(0_usize);
+    tab_control(
+        tab,
+        vec![
+            tab_item(t.decoded, under_tabs(decoded(&payload))),
+            tab_item(t.hex, under_tabs(hex(&payload))),
+            tab_item(t.how, under_tabs(how(&payload.steps))),
+        ],
+    )
+    .accessible_label(t.label)
+}
+
+fn copy_button(label: sagui_i18n::Text, copied: impl Fn() -> String + 'static) -> impl View {
+    button(label)
+        .icon(sagui_icons::COPY)
+        .quiet()
+        .on_click_with(move |cx| cx.clipboard_set(&copied()))
+}
+
+fn code(text: String, language: syntax::Language) -> AnyView {
+    code_box(text)
+        .language(language)
+        .line_numbers(false)
+        .quiet()
+        .rows(2, 16)
+        .accessible_label(translations().body.text)
+        .boxed()
+}
+
+fn note(text_of: impl Into<String>) -> AnyView {
+    text(text_of.into()).muted().wrap().boxed()
+}
+
+/// The body as what it was read as, with what is odd about it above.
+pub(crate) fn decoded(payload: &Payload) -> AnyView {
+    let t = translations().body;
+    let mut parts: Vec<AnyView> = Vec::new();
+    for problem in payload.steps.iter().filter(|s| s.what == "problem") {
+        parts.push(
+            info_bar(problem.result.clone())
+                .title(t.check)
+                .warning()
+                .boxed(),
+        );
+    }
+    if payload.is_cut() {
+        let line = t.cut_bytes(payload.bytes.0.len(), payload.size);
+        parts.push(info_bar(line).warning().boxed());
+    }
+    match &payload.read {
+        Reading::Empty => parts.push(note(t.empty.get())),
+        Reading::Binary => parts.push(note(t.binary.get())),
+        Reading::Json { text: body } => {
+            let copied = body.clone();
+            parts.push(row![copy_button(t.copy, move || copied.clone())].boxed());
+            parts.push(code(body.clone(), syntax::JSON));
+        }
+        Reading::Text { text: body } => {
+            let copied = body.clone();
+            parts.push(row![copy_button(t.copy, move || copied.clone())].boxed());
+            parts.push(code(body.clone(), syntax::PLAIN));
+        }
+        Reading::Protobuf {
+            type_name,
+            messages,
+            unknown_fields,
+        } => {
+            if *unknown_fields {
+                parts.push(info_bar(t.unknown).warning().boxed());
+            }
+            if let Some(cut) = payload.steps.iter().find(|s| s.what == "cut")
+                && !payload.is_cut()
+            {
+                let shown = cut.result.parse().unwrap_or(0_u64);
+                let total = cut.from.parse().unwrap_or(0_u64);
+                parts.push(info_bar(t.cut_messages(shown, total)).warning().boxed());
+            }
+            parts.push(protobuf(type_name.clone(), messages.clone()));
+        }
+        Reading::Failed { type_name, error } => {
+            let title = match type_name {
+                Some(name) => format!("{}: {name}", t.failed.get()),
+                None => t.failed.get(),
+            };
+            parts.push(info_bar(error.clone()).title(title).danger().boxed());
+            parts.push(bytes_box(&payload.bytes.0));
+        }
+    }
+    column(parts).gap(8).stretch().boxed()
+}
+
+/// The messages of one body; a batch lets one choose among them.
+fn protobuf(type_name: String, messages: Vec<String>) -> AnyView {
+    let t = translations().body;
+    let chosen = signal(0_usize);
+    let count = messages.len();
+    let messages = Rc::new(messages);
+    let current = {
+        let messages = messages.clone();
+        move || {
+            messages
+                .get(chosen.get())
+                .or(messages.first())
+                .cloned()
+                .unwrap_or_default()
+        }
     };
-    text_block(shown).monospace().wrap().selectable(true)
+    let copied = current.clone();
+    let mut head: Vec<AnyView> = vec![text(type_name).monospace().bold().wrap().boxed()];
+    if count > 1 && count <= 12 {
+        head.push(
+            segmented((0..count).collect::<Vec<_>>(), chosen)
+                .format_label(|i| format!("#{}", i + 1))
+                .accessible_label(t.batch)
+                .boxed(),
+        );
+    } else if count > 1 {
+        let picked = Binding::new(
+            move || Some(chosen.get()),
+            move |i: Option<usize>| chosen.set(i.unwrap_or(0)),
+        );
+        head.push(
+            select((0..count).collect::<Vec<_>>(), |i| *i)
+                .format_label(|i| format!("#{}", i + 1))
+                .selected(picked)
+                .accessible_label(t.batch)
+                .boxed(),
+        );
+    }
+    head.push(copy_button(t.copy, copied).boxed());
+    let body = code_box(current)
+        .language(syntax::JSON)
+        .line_numbers(false)
+        .quiet()
+        .rows(2, 16)
+        .accessible_label(t.text);
+    col![
+        wrap_panel(head).spacing_xy(12.0, 6.0).align_controls(),
+        body
+    ]
+    .gap(8)
+    .stretch()
+    .boxed()
+}
+
+fn bytes_box(bytes: &[u8]) -> AnyView {
+    hex_view(bytes.to_vec())
+        .accessible_label(translations().body.bytes.get())
+        .height(220.0)
+        .boxed()
+}
+
+/// The bytes as they are.
+pub(crate) fn hex(payload: &Payload) -> AnyView {
+    let t = translations().body;
+    let bytes = payload.bytes.0.clone();
+    let copied = move || {
+        let mut out = String::with_capacity(bytes.len() * 3);
+        for byte in &bytes {
+            let _ = write!(out, "{byte:02x} ");
+        }
+        out.truncate(out.trim_end().len());
+        out
+    };
+    let mut parts: Vec<AnyView> = vec![row![copy_button(t.copy_hex, copied)].boxed()];
+    if payload.is_cut() {
+        let line = t.cut_bytes(payload.bytes.0.len(), payload.size);
+        parts.push(info_bar(line).warning().boxed());
+    }
+    parts.push(bytes_box(&payload.bytes.0));
+    column(parts).gap(8).stretch().boxed()
+}
+
+fn what(step: &str) -> String {
+    let t = translations().body;
+    let known = match step {
+        "rule" => t.rule,
+        "token" => t.token,
+        "method" => t.method,
+        "type" => t.r#type,
+        "format" => t.format,
+        "batch" => t.prefix,
+        "cut" => t.cut,
+        "problem" => t.problem,
+        "call" => t.call,
+        "reply" => t.reply,
+        "stream" => t.stream,
+        other => return other.to_owned(),
+    };
+    known.get()
+}
+
+/// Words that the backend says in English, in the language of the screen.
+fn origin(from: &str) -> String {
+    let t = translations().body;
+    let known = match from {
+        "bytes" => t.from_bytes,
+        "id" => return String::new(),
+        "reply subject" => t.from_reply,
+        "control type of the profile" => t.from_control,
+        "open type of the profile" => t.from_open,
+        "call id header" => t.from_id_header,
+        "stream token" => t.from_stream,
+        "stream token is the call id" => t.from_stream_id,
+        "named in the opening frames" => t.from_named,
+        "the only call it can be" => t.from_only,
+        other => return other.to_owned(),
+    };
+    known.get()
+}
+
+/// What Relay concluded and from what, in order.
+pub(crate) fn how(steps: &[Step]) -> AnyView {
+    let t = translations().body;
+    if steps.is_empty() {
+        return note(t.no_steps.get());
+    }
+    let items: Vec<_> = steps
+        .iter()
+        .map(|step| {
+            let from = origin(&step.from);
+            let value = match step.what.as_str() {
+                "cut" => format!("{} → {}", step.from, step.result),
+                _ if from.is_empty() => step.result.clone(),
+                _ => format!("{from} → {}", step.result),
+            };
+            detail(what(&step.what), value).monospace()
+        })
+        .collect();
+    details().items(items).lines().boxed()
 }

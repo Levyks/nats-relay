@@ -1,6 +1,6 @@
 //! Schemas, and the rules that say how to read a message.
 
-use crate::messages::Payload;
+use crate::messages::{Payload, Step};
 use crate::{Blob, ClusterId, Time};
 use serde::{Deserialize, Serialize};
 
@@ -107,6 +107,8 @@ pub struct Resolved {
     pub format: Format,
     pub method: Option<Method>,
     pub tokens: Vec<(String, String)>,
+    /// How it was found, step by step, with what does not add up as `problem`.
+    pub steps: Vec<Step>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +170,8 @@ pub struct Call {
     pub subject: String,
     /// `None` for one that no schema describes.
     pub method: Option<Method>,
+    /// The `{caller}` token of the subject, if the template names one.
+    pub caller: Option<String>,
     pub outcome: Outcome,
     pub duration_ms: Option<f64>,
     pub frames: u32,
@@ -199,6 +203,8 @@ crate::op::ops! {
     /// Answers the id.
     ProfileSave { cluster: ClusterId, profile: Profile } -> i64, Configure;
     ProfileDelete { cluster: ClusterId, id: i64 } -> (), Configure;
+    /// Puts the profiles in the order of `ids`; the first that fits a subject wins.
+    ProfileSetOrder { cluster: ClusterId, ids: Vec<i64> } -> (), Configure;
     /// With `draft`, as if that profile were the only one.
     SubjectResolve {
         cluster: ClusterId,
