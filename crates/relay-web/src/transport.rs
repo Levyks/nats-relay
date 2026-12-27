@@ -93,8 +93,13 @@ impl Transport for Web {
         true
     }
 
-    fn sign_in(&self, name: String, password: String) -> Reply<()> {
-        let body = serde_json::json!({ "name": name, "password": password }).to_string();
+    fn sign_in(&self, name: String, password: String, remember: bool) -> Reply<()> {
+        let body = serde_json::json!({
+            "name": name,
+            "password": password,
+            "remember": remember,
+        })
+        .to_string();
         Box::pin(async move { post("/api/sign-in".into(), body).await.map(drop) })
     }
 

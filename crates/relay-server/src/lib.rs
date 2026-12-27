@@ -25,6 +25,9 @@ use tokio::sync::{Semaphore, watch};
 
 /// The largest question: a message to publish or a set of schemas.
 const BODY: usize = 8 * 1024 * 1024;
+/// Ends the cookie of somebody who wants to stay signed in, so that a new password
+/// can give them a cookie of the same kind. It is no character of a token.
+const REMEMBER: &str = ".keep";
 /// Nobody is signed in yet, so a sign-in is kept small.
 const SIGN_IN_BODY: usize = 8 * 1024;
 /// How long a body may take to arrive.
@@ -223,20 +226,25 @@ impl Server {
         }
     }
 
-    fn cookie(&self, token: &str, seconds: u64) -> HeaderValue {
+    /// Without `seconds` the browser forgets it when it is closed.
+    fn cookie(&self, token: &str, seconds: Option<u64>) -> HeaderValue {
+        let age = seconds.map_or_else(String::new, |s| format!("; Max-Age={s}"));
         let secure = if self.options.insecure_cookies {
             ""
         } else {
             "; Secure"
         };
         let name = self.cookie_name();
-        let text =
-            format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={seconds}{secure}");
+        let text = format!("{name}={token}; Path=/; HttpOnly; SameSite=Strict{age}{secure}");
         HeaderValue::from_str(&text).expect("a token is plain text")
     }
 
-    fn with_session(&self, mut response: Response, token: &str) -> Response {
-        let cookie = self.cookie(token, 90 * 24 * 60 * 60);
+    fn with_session(&self, mut response: Response, token: &str, remember: bool) -> Response {
+        let cookie = if remember {
+            self.cookie(&format!("{token}{REMEMBER}"), Some(90 * 24 * 60 * 60))
+        } else {
+            self.cookie(token, None)
+        };
         response.headers_mut().append(header::SET_COOKIE, cookie);
         response
     }
@@ -250,7 +258,18 @@ impl Server {
             .flat_map(|value| value.split(';'))
             .filter_map(|pair| pair.trim().split_once('='))
             .find(|(n, _)| *n == name)
-            .map(|(_, token)| token.to_owned())
+            .map(|(_, token)| token.strip_suffix(REMEMBER).unwrap_or(token).to_owned())
+    }
+
+    /// Whether the cookie of a request is one to keep.
+    fn remembers(&self, headers: &HeaderMap) -> bool {
+        let kept = format!("{REMEMBER};");
+        let name = format!("{}=", self.cookie_name());
+        headers.get_all(header::COOKIE).iter().any(|value| {
+            let value = value.to_str().unwrap_or_default();
+            let mut pairs = value.split(';').map(str::trim);
+            pairs.any(|pair| pair.starts_with(&name) && format!("{pair};").ends_with(&kept))
+        })
     }
 
     /// Who holds the cookie.
@@ -304,6 +323,8 @@ fn network(address: IpAddr) -> IpAddr {
 struct SignIn {
     name: String,
     password: String,
+    #[serde(default)]
+    remember: bool,
 }
 
 async fn sign_in(State(server): State<Server>, request: Request) -> Response {
@@ -316,7 +337,12 @@ async fn sign_in(State(server): State<Server>, request: Request) -> Response {
         Ok(body) => body,
         Err(response) => return response,
     };
-    let Ok(SignIn { name, password }) = serde_json::from_str(&body) else {
+    let Ok(SignIn {
+        name,
+        password,
+        remember,
+    }) = serde_json::from_str(&body)
+    else {
         return failed(ApiError::Invalid("A name and a password.".into()));
     };
     let from = peer.map_or(IpAddr::from([0, 0, 0, 0]), |ConnectInfo(a)| network(a.ip()));
@@ -339,7 +365,7 @@ async fn sign_in(State(server): State<Server>, request: Request) -> Response {
             if let Some(old) = server.token(&headers) {
                 let _ = server.backend.end_session(&old).await;
             }
-            server.with_session(json(StatusCode::OK, "null".into()), &token)
+            server.with_session(json(StatusCode::OK, "null".into()), &token, remember)
         }
         Err(error) => failed(error),
     }
@@ -352,7 +378,7 @@ async fn sign_out(State(server): State<Server>, headers: HeaderMap) -> Response 
         return failed(error);
     }
     let mut response = json(StatusCode::OK, "null".into());
-    let cookie = server.cookie("", 0);
+    let cookie = server.cookie("", Some(0));
     response.headers_mut().append(header::SET_COOKIE, cookie);
     response
 }
@@ -385,6 +411,7 @@ async fn call(
     request: Request,
 ) -> Response {
     // Before the body is read: a stranger sends nothing large.
+    let remember = server.remembers(request.headers());
     let (_, who) = match server.caller(request.headers()).await {
         Ok(found) => found,
         Err(error) => return failed(error),
@@ -408,7 +435,7 @@ async fn call(
             // A new password ended every session, this one too: a new one for it.
             match who {
                 Caller::User(id) if password => match server.backend.new_session(id).await {
-                    Ok(token) => server.with_session(response, &token),
+                    Ok(token) => server.with_session(response, &token, remember),
                     Err(error) => failed(error),
                 },
                 _ => response,

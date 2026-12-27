@@ -89,7 +89,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
             info_bar(move || data.error().unwrap_or_default())
                 .title(t.failed)
                 .danger()
-                .action(button(t.title).on_click(move || data.refresh())),
+                .action(button(t.retry).on_click(move || data.refresh())),
         ),
         parts::partial(move || servers.with(Vec::len), move || missing.get(),),
         cards(relay, cluster, overview, missing, trend),

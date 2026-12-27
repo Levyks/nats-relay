@@ -108,6 +108,33 @@ async fn the_cookie_is_closed_to_scripts_other_sites_and_plain_http() {
 }
 
 #[tokio::test]
+async fn only_who_asks_for_it_stays_signed_in() {
+    let (server, _, _dir) = server(Options::default()).await;
+    for remember in [false, true] {
+        let body = serde_json::json!({
+            "name": "admin", "password": "correct horse", "remember": remember,
+        });
+        let answer = send(&server, post("/api/sign-in", "", body.to_string())).await;
+        let set = |answer: &Answer| {
+            let cookie = answer.headers[header::SET_COOKIE].to_str().unwrap();
+            cookie.contains("Max-Age=7776000")
+        };
+        assert_eq!(set(&answer), remember);
+        assert_eq!(who_am_i(&server, &answer.cookie()).await, StatusCode::OK);
+        // A new password gives a cookie of the same kind.
+        let change = r#"{"current":"correct horse","new":"correct horse"}"#;
+        let answer = send(
+            &server,
+            post("/api/ChangePassword", &answer.cookie(), change),
+        )
+        .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        assert_eq!(set(&answer), remember);
+        assert_eq!(who_am_i(&server, &answer.cookie()).await, StatusCode::OK);
+    }
+}
+
+#[tokio::test]
 async fn without_a_session_nothing_is_answered_and_signing_out_ends_it() {
     let (server, _, _dir) = server(Options::default()).await;
     assert_eq!(who_am_i(&server, "").await, StatusCode::UNAUTHORIZED);

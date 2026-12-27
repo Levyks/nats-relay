@@ -2,6 +2,7 @@ title = "Overview"
 live = "Live"
 paused = "Paused"
 interval = "Interval"
+retry = "Try again"
 failed = "The overview could not be read"
 unknown = "—"
 

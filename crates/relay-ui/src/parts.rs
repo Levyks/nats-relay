@@ -121,6 +121,23 @@ pub(crate) fn utc(time: Time) -> String {
     )
 }
 
+/// `content`, which stays where it is while an answer to another question is on its
+/// way. It is dimmed only if that takes longer than one would notice.
+pub(crate) fn steady<T: 'static>(data: Load<T>, content: impl View + 'static) -> impl View {
+    let slow = signal(false);
+    let later = debounce(std::time::Duration::from_millis(250), move || {
+        slow.set_if_changed(data.is_loading());
+    });
+    Effect::new(move || {
+        if data.is_loading() {
+            later.call();
+        } else {
+            slow.set_if_changed(false);
+        }
+    });
+    busy_indicator(slow, content)
+}
+
 /// `content` once there is a value. Before that it says that it is loading, or why
 /// there is nothing; a later failure is told above what is on screen.
 pub(crate) fn kept<T: Clone + PartialEq + 'static>(

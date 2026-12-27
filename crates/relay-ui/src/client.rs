@@ -29,7 +29,8 @@ pub trait Transport: 'static {
         false
     }
 
-    fn sign_in(&self, _name: String, _password: String) -> Reply<()> {
+    /// `remember` keeps the session when the browser is closed.
+    fn sign_in(&self, _name: String, _password: String, _remember: bool) -> Reply<()> {
         Box::pin(async { Ok(()) })
     }
 
