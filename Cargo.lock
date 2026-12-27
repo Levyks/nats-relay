@@ -2817,6 +2817,8 @@ dependencies = [
 name = "relay-ui"
 version = "0.1.0"
 dependencies = [
+ "async-nats",
+ "futures-util",
  "relay-api",
  "relay-ui",
  "sagui",
@@ -2825,6 +2827,8 @@ dependencies = [
  "sagui-i18n",
  "sagui-icons",
  "serde_json",
+ "tempfile",
+ "tokio",
  "web-time",
 ]
 

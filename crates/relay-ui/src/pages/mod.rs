@@ -2,9 +2,11 @@
 //! `locales/<page>`.
 
 pub(crate) mod calls;
+mod cli;
 pub(crate) mod clusters;
 pub(crate) mod connections;
 pub(crate) mod consumers;
+mod diff;
 pub(crate) mod events;
 pub(crate) mod kv;
 pub(crate) mod lab;
@@ -19,6 +21,7 @@ pub(crate) mod sign_in;
 pub(crate) mod streams;
 pub(crate) mod subjects;
 pub(crate) mod users;
+mod when;
 
 use sagui::prelude::*;
 
