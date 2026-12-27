@@ -30,7 +30,7 @@ pub(crate) enum Note {
     Batch,
 }
 
-/// The message as a draft: JSON as text, Protobuf as JSON with its type, and
+/// The message as a draft: text and JSON as text, Protobuf as JSON with its type, and
 /// anything else as base64. `None` where only a part of the body is here.
 pub(crate) fn seed(subject: &str, headers: &[(String, String)], payload: &Payload) -> Option<Seed> {
     if payload.is_cut() {
@@ -44,6 +44,13 @@ pub(crate) fn seed(subject: &str, headers: &[(String, String)], payload: &Payloa
     let (body, encoding, note) = match &payload.read {
         Reading::Empty => (String::new(), Encoding::Text, None),
         Reading::Json { text } => (text.clone(), Encoding::Text, None),
+        // Only if it is what was sent: not unpacked, and nothing an editor changes.
+        Reading::Text { text }
+            if text.as_bytes() == payload.bytes.0
+                && !text.contains(|c: char| c.is_control() && c != '\n' && c != '\t') =>
+        {
+            (text.clone(), Encoding::Text, None)
+        }
         Reading::Protobuf {
             type_name,
             messages,
@@ -331,4 +338,32 @@ pub(crate) fn how(steps: &[Step]) -> AnyView {
         })
         .collect();
     details().items(items).lines().boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use relay_api::Blob;
+
+    #[test]
+    fn text_goes_to_the_lab_as_text_unless_that_would_change_it() {
+        let seeded = |bytes: &[u8], text: &str| {
+            let payload = Payload {
+                size: bytes.len() as u64,
+                bytes: Blob(bytes.to_vec()),
+                read: Reading::Text { text: text.into() },
+                steps: Vec::new(),
+            };
+            seed("a.b", &[], &payload).unwrap().draft
+        };
+        let draft = seeded("olá\n".as_bytes(), "olá\n");
+        assert_eq!(
+            (draft.body.as_str(), draft.encoding),
+            ("olá\n", Encoding::Text)
+        );
+        // Unpacked from something else, and a line end that an editor would change.
+        for (bytes, text) in [(&b"\x1f\x8b"[..], "hello"), (b"a\r\nb", "a\r\nb")] {
+            assert_eq!(seeded(bytes, text).encoding, Encoding::Base64);
+        }
+    }
 }

@@ -47,6 +47,10 @@ function keep(key, value) {
   try { localStorage.setItem("relay.sign-in." + key, value); } catch { /* not kept */ }
 }
 
+// What was chosen during this visit goes to the console with the sign-in. What an
+// earlier visitor left here does not: it would undo what this one has saved.
+const chosen = {};
+
 const root = document.documentElement;
 const night = matchMedia("(prefers-color-scheme: dark)");
 function paint() {
@@ -101,11 +105,13 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", () => {
       language = button.dataset.language;
       keep("language", language);
+      chosen.language = language;
       translate();
     });
   }
   at("theme").addEventListener("click", () => {
-    keep("theme", root.dataset.theme === "dark" ? "light" : "dark");
+    chosen.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    keep("theme", chosen.theme);
     paint();
   });
   function reveal(open) {
@@ -146,6 +152,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (answer.ok) {
         // A browser drops the cookie without a word, for one over plain HTTP.
         if ((await post("/api/WhoAmI", {})).status === 401) return ["not_kept"];
+        if (Object.keys(chosen).length > 0) {
+          // Without it the console still opens, only looking as before.
+          await post("/api/PreferencesSet", { preferences: chosen }).catch(() => {});
+        }
         return null;
       }
     } catch {

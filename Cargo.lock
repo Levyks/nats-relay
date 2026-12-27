@@ -1872,12 +1872,10 @@ dependencies = [
  "jiff-core 0.1.8",
  "jiff-static 0.2.46",
  "jiff-tzdb-platform",
- "js-sys",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
- "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -3534,6 +3532,7 @@ dependencies = [
  "async-nats",
  "futures-util",
  "jiff 0.2.46",
+ "js-sys",
  "relay-api",
  "relay-ui",
  "sagui",

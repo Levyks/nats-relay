@@ -102,14 +102,44 @@ pub(crate) fn bytes(relay: Relay, value: u64) -> String {
     format!("{size} {}", units[unit])
 }
 
-/// The time zone that every time on screen is told in: that of the computer or the
-/// browser.
-fn zone() -> TimeZone {
+/// The time zone that every time on screen is told in: that of the computer.
+#[cfg(not(target_arch = "wasm32"))]
+fn zone(_: Timestamp) -> TimeZone {
     #[cfg(any(test, feature = "testing"))]
     if let Some(zone) = TESTED.with(|z| z.borrow().clone()) {
         return zone;
     }
     TimeZone::system()
+}
+
+/// How far the browser is from UTC at that moment. It gives no short name that fits,
+/// so a zone is called by its offset, `+01`.
+#[cfg(target_arch = "wasm32")]
+fn zone(at: Timestamp) -> TimeZone {
+    let at = js_sys::Date::new(&(at.as_millisecond() as f64).into());
+    // JavaScript counts the minutes from local time to UTC.
+    let seconds = -(at.get_timezone_offset() * 60.0) as i32;
+    jiff::tz::Offset::from_seconds(seconds).map_or(TimeZone::UTC, TimeZone::fixed)
+}
+
+/// The moment that a clock of the user shows this.
+#[cfg(not(target_arch = "wasm32"))]
+fn moment(written: DateTime) -> Option<Timestamp> {
+    let zoned = written.to_zoned(zone(Timestamp::UNIX_EPOCH)).ok()?;
+    Some(zoned.timestamp())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn moment(written: DateTime) -> Option<Timestamp> {
+    let date = js_sys::Date::new_with_year_month_day_hr_min_sec(
+        written.year() as u32,
+        i32::from(written.month()) - 1,
+        written.day().into(),
+        written.hour().into(),
+        written.minute().into(),
+        written.second().into(),
+    );
+    Timestamp::from_millisecond(date.get_time() as i64).ok()
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -126,9 +156,8 @@ pub(crate) fn test_zone(name: &str) {
 }
 
 fn zoned(time: Time) -> Zoned {
-    Timestamp::from_millisecond(time.0)
-        .unwrap_or_default()
-        .to_zoned(zone())
+    let at = Timestamp::from_millisecond(time.0).unwrap_or_default();
+    at.to_zoned(zone(at))
 }
 
 /// `2026-12-27 10:27:03 -03`.
@@ -181,8 +210,7 @@ pub(crate) fn parse_time(text: &str) -> Option<Time> {
         second.try_into().ok()?,
         0,
     );
-    let at = written.ok()?.to_zoned(zone()).ok()?;
-    Some(Time(at.timestamp().as_millisecond()))
+    Some(Time(moment(written.ok()?)?.as_millisecond()))
 }
 
 /// `content`, which stays where it is while an answer to another question is on its

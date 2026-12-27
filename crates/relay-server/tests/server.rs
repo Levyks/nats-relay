@@ -170,6 +170,14 @@ async fn every_address_is_the_sign_in_page_until_there_is_a_session() {
     let words = refused["text"].as_str().unwrap();
     assert!(script.body.contains(&format!("\"{words}\"")), "{words}");
     assert!(script.body.contains("error?.text === ENGLISH.wrong"));
+    // What was chosen on it is kept as the console would keep it, one or both.
+    for chosen in [r#"{"theme":"dark"}"#, r#"{"language":"pt-BR"}"#] {
+        let body = format!(r#"{{"preferences":{chosen}}}"#);
+        let answer = send(&server, post("/api/PreferencesSet", &cookie, body)).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+    }
+    let kept = send(&server, post("/api/PreferencesGet", &cookie, "{}")).await;
+    assert_eq!(kept.body, r#"{"theme":"dark","language":"pt-BR"}"#);
 }
 
 #[tokio::test]
