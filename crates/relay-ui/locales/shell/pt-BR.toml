@@ -1,0 +1,55 @@
+app = "Relay"
+subtitle = "Console NATS"
+
+[nav]
+clusters = "Clusters"
+users = "Usuários"
+audit = "Auditoria"
+settings = "Configurações"
+overview = "Visão geral"
+events = "Eventos"
+core = "Core NATS"
+live = "Mensagens ao vivo"
+subjects = "Subjects"
+connections = "Conexões"
+servers = "Servidores"
+jetstream = "JetStream"
+streams = "Streams"
+consumers = "Consumers"
+kv = "Key-Value"
+inspection = "Inspeção"
+calls = "Inspetor de RPC"
+schemas = "Schemas"
+profiles = "Perfis de decodificação"
+tools = "Ferramentas"
+lab = "Laboratório de mensagens"
+administration = "Administração"
+
+[top]
+no_cluster = "Todos os clusters"
+switch = "Trocar de cluster"
+all = "Todos os clusters…"
+production = "Produção"
+read_only = "Somente leitura"
+search = "Buscar"
+search_hint = "Ctrl K"
+theme = "Alternar tema de cores"
+language = "Idioma"
+sign_out = "Sair"
+
+[link]
+idle = "Ainda não conectado"
+connecting = "Conectando…"
+connected = "Conectado a {server}"
+lost = "Conexão perdida"
+
+[palette]
+go = "Ir para"
+clusters = "Clusters"
+
+[missing]
+title = "Essa página não existe"
+text = "Não há nada em {path}."
+home = "Ir para todos os clusters"
+no_cluster_title = "Esse cluster não está aqui"
+no_cluster_text = "Ele foi removido, ou você não tem acesso a ele."

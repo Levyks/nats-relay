@@ -58,11 +58,25 @@ pub enum Severity {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Subject {
     Cluster,
-    Server { id: String, name: String },
-    Connection { server: String, cid: u64, name: String },
-    Stream { name: String },
-    Consumer { stream: String, name: String },
-    Bucket { name: String },
+    Server {
+        id: String,
+        name: String,
+    },
+    Connection {
+        server: String,
+        cid: u64,
+        name: String,
+    },
+    Stream {
+        name: String,
+    },
+    Consumer {
+        stream: String,
+        name: String,
+    },
+    Bucket {
+        name: String,
+    },
 }
 
 /// Something that needs attention. Facts only: a guess says that it is one.
@@ -80,15 +94,32 @@ pub struct Problem {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Trouble {
     /// `ack_pending` reached the limit, so NATS delivers nothing more.
-    AckLimit { limit: i64 },
+    AckLimit {
+        limit: i64,
+    },
     /// Pending messages grew the whole time Relay looked.
-    BacklogGrowing { pending: u64, per_second: f64 },
-    ReplicaBehind { server: String, lag: u64 },
-    ReplicaOffline { server: String },
+    BacklogGrowing {
+        pending: u64,
+        per_second: f64,
+    },
+    ReplicaBehind {
+        server: String,
+        lag: u64,
+    },
+    ReplicaOffline {
+        server: String,
+    },
     NoLeader,
-    StorageAlmostFull { used: u64, limit: u64 },
-    SlowConsumer { count: u64 },
-    ServerUnreachable { error: String },
+    StorageAlmostFull {
+        used: u64,
+        limit: u64,
+    },
+    SlowConsumer {
+        count: u64,
+    },
+    ServerUnreachable {
+        error: String,
+    },
 }
 
 /// Totals and rates over the whole cluster.

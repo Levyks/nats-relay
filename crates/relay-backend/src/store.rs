@@ -39,7 +39,9 @@ async fn blocking<T: Send + 'static>(
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => {
             tracing::error!(%error, "database");
-            Err(ApiError::Internal("Relay's database failed. See its log.".into()))
+            Err(ApiError::Internal(
+                "Relay's database failed. See its log.".into(),
+            ))
         }
         Err(error) => Err(ApiError::Internal(error.to_string())),
     }

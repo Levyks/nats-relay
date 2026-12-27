@@ -63,8 +63,10 @@ impl Backend {
         let (read_only, grant) = self
             .store
             .run(move |db| {
-                let read_only =
-                    clusters().filter(|c| c.id == id).select(|c| c.read_only).optional(db)?;
+                let read_only = clusters()
+                    .filter(|c| c.id == id)
+                    .select(|c| c.read_only)
+                    .optional(db)?;
                 let grant = grants()
                     .filter(|g| g.cluster_id == id && g.user_id == user)
                     .select(|g| g.level)
@@ -90,9 +92,9 @@ impl Gate for Backend {
             Needs::SignedIn => return self.standing(who).await.map(drop),
             Needs::Admin => {
                 return match self.standing(who).await? {
-                    Some(standing) if !standing.admin => {
-                        Err(ApiError::Forbidden("Only an administrator may do this.".into()))
-                    }
+                    Some(standing) if !standing.admin => Err(ApiError::Forbidden(
+                        "Only an administrator may do this.".into(),
+                    )),
                     _ => Ok(()),
                 };
             }
@@ -100,8 +102,8 @@ impl Gate for Backend {
             Needs::Publish => Level::Publish,
             Needs::Manage | Needs::Configure => Level::Manage,
         };
-        let cluster = cluster
-            .ok_or_else(|| ApiError::Internal("the question names no cluster".into()))?;
+        let cluster =
+            cluster.ok_or_else(|| ApiError::Internal("the question names no cluster".into()))?;
         let (level, read_only) = self.level(who, cluster).await?;
         if level < least {
             return Err(ApiError::Forbidden(match least {
@@ -129,18 +131,39 @@ mod tests {
     async fn backend() -> (Backend, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().to_owned();
-        let backend = Backend::open(Config { data_dir, key: Some([1; 32]) }).await.unwrap();
+        let backend = Backend::open(Config {
+            data_dir,
+            key: Some([1; 32]),
+        })
+        .await
+        .unwrap();
         backend
             .store
             .run(|db| {
-                for (id, name, admin, disabled) in
-                    [(1, "root", true, false), (2, "ann", false, false), (3, "gone", true, true)]
-                {
-                    insert!(User { id, name, password: "", admin, disabled, created_ms: 0 })
-                        .run(db)?;
+                for (id, name, admin, disabled) in [
+                    (1, "root", true, false),
+                    (2, "ann", false, false),
+                    (3, "gone", true, true),
+                ] {
+                    insert!(User {
+                        id,
+                        name,
+                        password: "",
+                        admin,
+                        disabled,
+                        created_ms: 0
+                    })
+                    .run(db)?;
                 }
                 for (id, name, read_only) in [(1, "open", false), (2, "sealed", true)] {
-                    insert!(Cluster { id, name, config: "{}", read_only, created_ms: 0 }).run(db)?;
+                    insert!(Cluster {
+                        id,
+                        name,
+                        config: "{}",
+                        read_only,
+                        created_ms: 0
+                    })
+                    .run(db)?;
                 }
                 Ok(())
             })
@@ -154,8 +177,15 @@ mod tests {
         backend
             .store
             .run(move |db| {
-                grants().filter(|g| g.cluster_id == cluster && g.user_id == 2).delete(db)?;
-                insert!(Grant { user_id: 2, cluster_id: cluster, level }).run(db)?;
+                grants()
+                    .filter(|g| g.cluster_id == cluster && g.user_id == 2)
+                    .delete(db)?;
+                insert!(Grant {
+                    user_id: 2,
+                    cluster_id: cluster,
+                    level
+                })
+                .run(db)?;
                 Ok(())
             })
             .await
@@ -167,7 +197,12 @@ mod tests {
     async fn allowed(backend: &Backend, who: &Caller, cluster: i64) -> Vec<bool> {
         let mut out = Vec::new();
         for needs in ALL {
-            out.push(backend.allow(who, needs, Some(ClusterId(cluster))).await.is_ok());
+            out.push(
+                backend
+                    .allow(who, needs, Some(ClusterId(cluster)))
+                    .await
+                    .is_ok(),
+            );
         }
         out
     }
@@ -177,8 +212,14 @@ mod tests {
         let (backend, _dir) = backend().await;
         let ann = Caller::User(UserId(2));
         // Without a grant the cluster does not even exist.
-        let error = backend.allow(&ann, Needs::View, Some(ClusterId(1))).await.unwrap_err();
-        let none = backend.allow(&ann, Needs::View, Some(ClusterId(99))).await.unwrap_err();
+        let error = backend
+            .allow(&ann, Needs::View, Some(ClusterId(1)))
+            .await
+            .unwrap_err();
+        let none = backend
+            .allow(&ann, Needs::View, Some(ClusterId(99)))
+            .await
+            .unwrap_err();
         assert_eq!(error, none);
         for (level, expected) in [
             (Level::View, [true, false, false, false]),
@@ -188,7 +229,11 @@ mod tests {
             grant(&backend, 1, level).await;
             assert_eq!(allowed(&backend, &ann, 1).await, expected, "{level:?}");
         }
-        assert_eq!(allowed(&backend, &ann, 2).await, [false; 4], "a grant is for one cluster");
+        assert_eq!(
+            allowed(&backend, &ann, 2).await,
+            [false; 4],
+            "a grant is for one cluster"
+        );
         assert!(backend.allow(&ann, Needs::Admin, None).await.is_err());
     }
 
@@ -205,7 +250,11 @@ mod tests {
     #[tokio::test]
     async fn nobody_and_the_disabled_are_signed_out() {
         let (backend, _dir) = backend().await;
-        for who in [Caller::Nobody, Caller::User(UserId(3)), Caller::User(UserId(42))] {
+        for who in [
+            Caller::Nobody,
+            Caller::User(UserId(3)),
+            Caller::User(UserId(42)),
+        ] {
             for needs in [Needs::SignedIn, Needs::Admin, Needs::View] {
                 let answer = backend.allow(&who, needs, Some(ClusterId(1))).await;
                 assert_eq!(answer, Err(ApiError::SignedOut), "{who:?} {needs:?}");

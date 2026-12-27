@@ -36,7 +36,9 @@ impl Vault {
                 #[cfg(unix)]
                 std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
                 let mut file = options.open(path).map_err(failed)?;
-                file.write_all(&key).and_then(|()| file.sync_all()).map_err(failed)?;
+                file.write_all(&key)
+                    .and_then(|()| file.sync_all())
+                    .map_err(failed)?;
                 Ok(Self::new(&key))
             }
             Err(error) => Err(failed(error)),
@@ -46,7 +48,10 @@ impl Vault {
     /// `place` ties the result to where it is kept: it opens nowhere else.
     pub fn seal(&self, place: &str, secret: &[u8]) -> Result<Vec<u8>> {
         let nonce: [u8; NONCE] = random()?;
-        let payload = Payload { msg: secret, aad: place.as_bytes() };
+        let payload = Payload {
+            msg: secret,
+            aad: place.as_bytes(),
+        };
         let sealed = self
             .0
             .encrypt(XNonce::from_slice(&nonce), payload)
@@ -61,8 +66,13 @@ impl Vault {
             )
         };
         let (nonce, sealed) = sealed.split_at_checked(NONCE).ok_or_else(failed)?;
-        let payload = Payload { msg: sealed, aad: place.as_bytes() };
-        self.0.decrypt(XNonce::from_slice(nonce), payload).map_err(|_| failed())
+        let payload = Payload {
+            msg: sealed,
+            aad: place.as_bytes(),
+        };
+        self.0
+            .decrypt(XNonce::from_slice(nonce), payload)
+            .map_err(|_| failed())
     }
 }
 
@@ -93,8 +103,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("relay.key");
         let sealed = Vault::from_file(&path).unwrap().seal("a", b"x").unwrap();
-        assert_eq!(Vault::from_file(&path).unwrap().open("a", &sealed).unwrap(), b"x");
+        assert_eq!(
+            Vault::from_file(&path).unwrap().open("a", &sealed).unwrap(),
+            b"x"
+        );
         std::fs::write(&path, b"broken").unwrap();
-        assert!(Vault::from_file(&path).is_err(), "a damaged key is not replaced");
+        assert!(
+            Vault::from_file(&path).is_err(),
+            "a damaged key is not replaced"
+        );
     }
 }

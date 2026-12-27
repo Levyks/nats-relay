@@ -66,9 +66,8 @@ fn place(id: ClusterId) -> String {
 
 /// `config` apart: what may be shown, and the secrets.
 pub(crate) fn part(mut config: ClusterConfig) -> (ClusterConfig, [Vec<Secret>; 2]) {
-    let secrets = [&mut config.auth, &mut config.system].map(|auth| {
-        secrets_of(auth).into_iter().map(std::mem::take).collect()
-    });
+    let secrets = [&mut config.auth, &mut config.system]
+        .map(|auth| secrets_of(auth).into_iter().map(std::mem::take).collect());
     (config, secrets)
 }
 
@@ -84,7 +83,10 @@ fn secrets_of(auth: &mut Auth) -> Vec<&mut Secret> {
 
 /// Puts `stored` back in the places that say `Kept`.
 pub(crate) fn join(config: &mut ClusterConfig, stored: [Vec<Secret>; 2]) {
-    for (auth, stored) in [&mut config.auth, &mut config.system].into_iter().zip(stored) {
+    for (auth, stored) in [&mut config.auth, &mut config.system]
+        .into_iter()
+        .zip(stored)
+    {
         for (secret, stored) in secrets_of(auth).into_iter().zip(stored) {
             if *secret == Secret::Kept {
                 *secret = stored;
@@ -96,8 +98,8 @@ pub(crate) fn join(config: &mut ClusterConfig, stored: [Vec<Secret>; 2]) {
 impl Backend {
     /// The secrets of a cluster, ready to be stored.
     pub(crate) fn seal(&self, id: ClusterId, secrets: &[Vec<Secret>; 2]) -> Result<Vec<u8>> {
-        let text = serde_json::to_vec(secrets)
-            .map_err(|error| ApiError::Internal(error.to_string()))?;
+        let text =
+            serde_json::to_vec(secrets).map_err(|error| ApiError::Internal(error.to_string()))?;
         self.vault.seal(&place(id), &text)
     }
 
@@ -146,15 +148,25 @@ impl Backend {
             },
         };
         let info = client.server_info();
-        *link.lock().unwrap() =
-            Link::Connected { server: info.server_name, version: info.version, rtt_us: None };
+        *link.lock().unwrap() = Link::Connected {
+            server: info.server_name,
+            version: info.version,
+            rtt_us: None,
+        };
         let mut js = match &config.js_domain {
             Some(domain) => jetstream::with_domain(client.clone(), domain),
             None => jetstream::new(client.clone()),
         };
         js.set_timeout(PATIENCE);
         let (config, _) = part(config);
-        Ok(Nats { id, client, js, system, config, link })
+        Ok(Nats {
+            id,
+            client,
+            js,
+            system,
+            config,
+            link,
+        })
     }
 }
 
@@ -162,7 +174,9 @@ async fn dial(config: &ClusterConfig, auth: &Auth, link: Arc<Mutex<Link>>) -> Re
     let invalid = |what: &str| ApiError::Invalid(what.to_owned());
     let secret = |secret: &Secret| match secret {
         Secret::New(text) => Ok(text.clone()),
-        Secret::Kept => Err(invalid("The stored secret of this cluster is missing. Enter it again.")),
+        Secret::Kept => Err(invalid(
+            "The stored secret of this cluster is missing. Enter it again.",
+        )),
     };
     let mut options = match auth {
         Auth::None => ConnectOptions::new(),
@@ -199,7 +213,9 @@ async fn dial(config: &ClusterConfig, auth: &Auth, link: Arc<Mutex<Link>>) -> Re
     match dialled {
         Ok(Ok(client)) => Ok(client),
         Ok(Err(error)) => Err(ApiError::Offline(format!("Cannot connect: {error}"))),
-        Err(_) => Err(ApiError::Offline("Cannot connect: no answer in time.".into())),
+        Err(_) => Err(ApiError::Offline(
+            "Cannot connect: no answer in time.".into(),
+        )),
     }
 }
 
@@ -207,7 +223,9 @@ async fn dial(config: &ClusterConfig, auth: &Auth, link: Arc<Mutex<Link>>) -> Re
 fn tls(pem: &str) -> Result<async_nats::rustls::ClientConfig> {
     // Filled in by the area that owns the cluster settings.
     let _ = pem;
-    Err(ApiError::Unavailable("Certificates of one's own are not built yet.".into()))
+    Err(ApiError::Unavailable(
+        "Certificates of one's own are not built yet.".into(),
+    ))
 }
 
 fn follow(link: &Mutex<Link>, event: Event) {
@@ -216,12 +234,19 @@ fn follow(link: &Mutex<Link>, event: Event) {
         Event::Connected => {
             if let Link::Lost { .. } = *link {
                 // The name of the server is asked for again by the next status.
-                *link = Link::Connected { server: String::new(), version: String::new(), rtt_us: None };
+                *link = Link::Connected {
+                    server: String::new(),
+                    version: String::new(),
+                    rtt_us: None,
+                };
             }
         }
         Event::Disconnected | Event::Closed => {
             if !matches!(*link, Link::Lost { .. }) {
-                *link = Link::Lost { since: now(), error: "The connection was lost.".into() };
+                *link = Link::Lost {
+                    since: now(),
+                    error: "The connection was lost.".into(),
+                };
             }
         }
         other => tracing::debug!(%other, "nats"),
@@ -235,8 +260,13 @@ mod tests {
     fn config() -> ClusterConfig {
         ClusterConfig {
             name: "prod".into(),
-            auth: Auth::Password { user: "ann".into(), password: Secret::New("hunter2".into()) },
-            system: Auth::Token { token: Secret::New("t0ken".into()) },
+            auth: Auth::Password {
+                user: "ann".into(),
+                password: Secret::New("hunter2".into()),
+            },
+            system: Auth::Token {
+                token: Secret::New("t0ken".into()),
+            },
             ..ClusterConfig::default()
         }
     }
@@ -245,7 +275,10 @@ mod tests {
     fn secrets_come_out_and_go_back_in() {
         let (shown, secrets) = part(config());
         let text = serde_json::to_string(&shown).unwrap();
-        assert!(!text.contains("hunter2") && !text.contains("t0ken"), "{text}");
+        assert!(
+            !text.contains("hunter2") && !text.contains("t0ken"),
+            "{text}"
+        );
         let mut again = shown;
         join(&mut again, secrets);
         assert_eq!(again, config());
@@ -255,10 +288,14 @@ mod tests {
     fn a_new_secret_wins_over_the_stored_one() {
         let (_, stored) = part(config());
         let mut changed = config();
-        changed.auth =
-            Auth::Password { user: "ann".into(), password: Secret::New("better".into()) };
+        changed.auth = Auth::Password {
+            user: "ann".into(),
+            password: Secret::New("better".into()),
+        };
         join(&mut changed, stored);
-        let Auth::Password { password, .. } = changed.auth else { panic!() };
+        let Auth::Password { password, .. } = changed.auth else {
+            panic!()
+        };
         assert_eq!(password, Secret::New("better".into()));
     }
 }

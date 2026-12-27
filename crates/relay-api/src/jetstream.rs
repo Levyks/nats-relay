@@ -102,8 +102,12 @@ pub enum DeliverPolicy {
     Last,
     New,
     LastPerSubject,
-    Sequence { seq: u64 },
-    Time { at: Time },
+    Sequence {
+        seq: u64,
+    },
+    Time {
+        at: Time,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -155,10 +159,16 @@ pub enum From {
     #[default]
     Newest,
     /// Back from this one, without it.
-    Before { seq: u64 },
+    Before {
+        seq: u64,
+    },
     /// On from this one, with it, oldest first.
-    Sequence { seq: u64 },
-    Time { time: Time },
+    Sequence {
+        seq: u64,
+    },
+    Time {
+        time: Time,
+    },
 }
 
 /// A message without its body.

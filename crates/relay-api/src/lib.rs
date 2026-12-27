@@ -25,7 +25,9 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Milliseconds since 1970, UTC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct Time(pub i64);
 
 /// Bytes, sent as base64.
@@ -47,12 +49,20 @@ impl Serialize for Blob {
 impl<'de> Deserialize<'de> for Blob {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let text = String::deserialize(d)?;
-        STANDARD.decode(text).map(Blob).map_err(serde::de::Error::custom)
+        STANDARD
+            .decode(text)
+            .map(Blob)
+            .map_err(serde::de::Error::custom)
     }
 }
 
 /// Hands a question to the area that has it.
-pub async fn dispatch<H>(handler: &H, who: &Caller, name: &str, body: &str) -> Result<String, ApiError>
+pub async fn dispatch<H>(
+    handler: &H,
+    who: &Caller,
+    name: &str,
+    body: &str,
+) -> Result<String, ApiError>
 where
     H: access::Handler
         + clusters::Handler

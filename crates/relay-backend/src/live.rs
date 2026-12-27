@@ -57,14 +57,21 @@ impl Tap {
 pub(crate) async fn start(backend: &Backend, who: &Caller, what: Listen) -> Result<Listener> {
     let (events, receiver) = mpsc::channel(QUEUE);
     let dropped = Arc::new(AtomicU64::new(0));
-    let tap = Tap { events: events.clone(), dropped: dropped.clone() };
+    let tap = Tap {
+        events: events.clone(),
+        dropped: dropped.clone(),
+    };
     let (backend, who) = (backend.clone(), who.clone());
     let work = tokio::spawn(async move {
         let error = run(&backend, &who, what, tap).await.err();
         // The last word waits for room, so that it always arrives.
         let _ = events.send(LiveEvent::Ended { error }).await;
     });
-    Ok(Listener { events: receiver, dropped, work })
+    Ok(Listener {
+        events: receiver,
+        dropped,
+        work,
+    })
 }
 
 /// Each area sends `Started` once it listens, and returns when it is over.
@@ -74,9 +81,11 @@ async fn run(backend: &Backend, who: &Caller, what: Listen, tap: Tap) -> Result<
         Listen::Messages { cluster, subjects } => {
             ops::messages::listen(backend, cluster, subjects, tap).await
         }
-        Listen::Keys { cluster, bucket, pattern } => {
-            ops::kv::listen(backend, cluster, bucket, pattern, tap).await
-        }
+        Listen::Keys {
+            cluster,
+            bucket,
+            pattern,
+        } => ops::kv::listen(backend, cluster, bucket, pattern, tap).await,
         Listen::Rates { cluster } => ops::monitor::listen_rates(backend, cluster, tap).await,
         Listen::Events { cluster } => ops::monitor::listen_events(backend, cluster, tap).await,
         Listen::Calls { cluster } => ops::decode::listen_calls(backend, who, cluster, tap).await,

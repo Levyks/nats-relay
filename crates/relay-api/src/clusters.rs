@@ -13,12 +13,21 @@ pub struct ClusterId(pub i64);
 pub enum Auth {
     #[default]
     None,
-    Password { user: String, password: Secret },
-    Token { token: Secret },
+    Password {
+        user: String,
+        password: Secret,
+    },
+    Token {
+        token: Secret,
+    },
     /// The text of a `.creds` file.
-    Credentials { file: Secret },
+    Credentials {
+        file: Secret,
+    },
     /// An NKey seed.
-    NKey { seed: Secret },
+    NKey {
+        seed: Secret,
+    },
 }
 
 /// A secret on its way in.
@@ -67,8 +76,15 @@ pub enum Link {
     /// Not asked for since the console started.
     Idle,
     Connecting,
-    Connected { server: String, version: String, rtt_us: Option<u64> },
-    Lost { since: Time, error: String },
+    Connected {
+        server: String,
+        version: String,
+        rtt_us: Option<u64>,
+    },
+    Lost {
+        since: Time,
+        error: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

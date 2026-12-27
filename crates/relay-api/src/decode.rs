@@ -56,7 +56,10 @@ pub enum Format {
     Json,
     Text,
     Binary,
-    Protobuf { type_name: String, reply_type: Option<String> },
+    Protobuf {
+        type_name: String,
+        reply_type: Option<String>,
+    },
 }
 
 /// How a system does remote calls over NATS: which part of a subject names the
@@ -149,7 +152,10 @@ pub enum Outcome {
     Running,
     Ok,
     /// The code and the text of the callee.
-    Error { code: i64, text: String },
+    Error {
+        code: i64,
+        text: String,
+    },
     /// Frames are missing.
     Gap,
     NoReply,

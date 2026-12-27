@@ -12,13 +12,20 @@ use serde::{Deserialize, Serialize};
 pub enum Listen {
     /// Messages on these subjects as they pass. This is a subscription: it counts
     /// as somebody listening, so a request on them no longer fails at once.
-    Messages { cluster: ClusterId, subjects: Vec<String> },
+    Messages {
+        cluster: ClusterId,
+        subjects: Vec<String>,
+    },
     /// Traffic rates, about every two seconds.
     Rates { cluster: ClusterId },
     /// Advisories, and what Relay noticed.
     Events { cluster: ClusterId },
     /// Changes in a bucket.
-    Keys { cluster: ClusterId, bucket: String, pattern: String },
+    Keys {
+        cluster: ClusterId,
+        bucket: String,
+        pattern: String,
+    },
     /// Remote calls, as the profiles describe them. Records while it is open.
     Calls { cluster: ClusterId },
 }
@@ -49,9 +56,13 @@ pub enum LiveEvent {
     /// A new call, or a known one with news.
     Call(Call),
     /// So many were left out, because they came faster than they were taken.
-    Dropped { count: u64 },
+    Dropped {
+        count: u64,
+    },
     /// It is over, with the reason if it was not asked for.
-    Ended { error: Option<ApiError> },
+    Ended {
+        error: Option<ApiError>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1,0 +1,55 @@
+app = "Relay"
+subtitle = "NATS console"
+
+[nav]
+clusters = "Clusters"
+users = "Users"
+audit = "Audit log"
+settings = "Settings"
+overview = "Overview"
+events = "Events"
+core = "Core NATS"
+live = "Live messages"
+subjects = "Subjects"
+connections = "Connections"
+servers = "Servers"
+jetstream = "JetStream"
+streams = "Streams"
+consumers = "Consumers"
+kv = "Key-Value"
+inspection = "Inspection"
+calls = "RPC inspector"
+schemas = "Schemas"
+profiles = "Decode profiles"
+tools = "Tools"
+lab = "Message lab"
+administration = "Administration"
+
+[top]
+no_cluster = "All clusters"
+switch = "Switch cluster"
+all = "All clusters…"
+production = "Production"
+read_only = "Read-only"
+search = "Search"
+search_hint = "Ctrl K"
+theme = "Toggle color theme"
+language = "Language"
+sign_out = "Sign out"
+
+[link]
+idle = "Not connected yet"
+connecting = "Connecting…"
+connected = "Connected to {server}"
+lost = "Connection lost"
+
+[palette]
+go = "Go to"
+clusters = "Clusters"
+
+[missing]
+title = "There is no such page"
+text = "Nothing is at {path}."
+home = "Go to all clusters"
+no_cluster_title = "This cluster is not here"
+no_cluster_text = "It was removed, or you have no access to it."

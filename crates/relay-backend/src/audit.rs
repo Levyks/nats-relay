@@ -22,9 +22,17 @@ pub(crate) fn is_noted(name: &str) -> bool {
 /// What was changed, from the fields that name things. Bodies, values and secrets
 /// are never written down.
 fn target(body: &Value) -> String {
-    const NAMES: &[&str] = &["stream", "consumer", "bucket", "key", "seq", "subject", "path", "name", "id", "user", "level"];
+    const NAMES: &[&str] = &[
+        "stream", "consumer", "bucket", "key", "seq", "subject", "path", "name", "id", "user",
+        "level",
+    ];
     let mut parts = Vec::new();
-    for holder in [Some(body), body.get("config"), body.get("draft"), body.get("profile")] {
+    for holder in [
+        Some(body),
+        body.get("config"),
+        body.get("draft"),
+        body.get("profile"),
+    ] {
         for name in NAMES {
             match holder.and_then(|h| h.get(name)) {
                 Some(Value::String(text)) if !text.is_empty() => parts.push(text.clone()),
@@ -62,7 +70,15 @@ pub(crate) async fn note(
             .select(|c| c.name)
             .optional(db)?
             .unwrap_or_default();
-        insert!(AuditRow { at_ms, user_name, cluster_name, action, target, error }).run(db)?;
+        insert!(AuditRow {
+            at_ms,
+            user_name,
+            cluster_name,
+            action,
+            target,
+            error
+        })
+        .run(db)?;
         Ok(())
     });
     if let Err(error) = written.await {
@@ -104,13 +120,29 @@ mod tests {
         // Whoever adds a question decides here on which side it is.
         let reads: Vec<_> = all.iter().filter(|name| !is_noted(name)).collect();
         for name in reads {
-            let looks = ["List", "Get", "Raw", "Page", "Tree", "History", "Names", "Of", "WhoAmI"];
-            let known = ["ClusterTest", "ClusterAbilities", "MessageBody", "EncodeDraft"]
+            let looks = [
+                "List", "Get", "Raw", "Page", "Tree", "History", "Names", "Of", "WhoAmI",
+            ];
+            let known = [
+                "ClusterTest",
+                "ClusterAbilities",
+                "MessageBody",
+                "EncodeDraft",
+            ]
+            .contains(name)
+                || [
+                    "SchemaSource",
+                    "TypeExample",
+                    "SubjectResolve",
+                    "DecodeBytes",
+                    "CallFrames",
+                ]
                 .contains(name)
-                || ["SchemaSource", "TypeExample", "SubjectResolve", "DecodeBytes", "CallFrames"]
-                    .contains(name)
                 || PRIVATE.contains(name);
-            assert!(known || looks.iter().any(|l| name.contains(l)), "{name}: noted or not?");
+            assert!(
+                known || looks.iter().any(|l| name.contains(l)),
+                "{name}: noted or not?"
+            );
         }
     }
 }

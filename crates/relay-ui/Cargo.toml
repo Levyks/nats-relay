@@ -1,0 +1,28 @@
+[package]
+name = "relay-ui"
+description = "Relay's screens, for the desktop and the browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `testing`: a stand-in for the backend, for tests of the screens.
+testing = []
+
+[dependencies]
+relay-api.workspace = true
+sagui.workspace = true
+sagui-charts.workspace = true
+sagui-extras.workspace = true
+sagui-i18n.workspace = true
+sagui-icons.workspace = true
+serde_json.workspace = true
+web-time.workspace = true
+
+[dev-dependencies]
+relay-ui = { path = ".", features = ["testing"] }
+sagui = { workspace = true, features = ["headless", "pixels"] }

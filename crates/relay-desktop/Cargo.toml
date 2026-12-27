@@ -1,0 +1,28 @@
+[package]
+name = "relay-desktop"
+description = "Relay as a desktop application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "relay"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[features]
+# Lets `sagui-inspect` look into a debug build.
+inspect = ["sagui/inspect"]
+
+[dependencies]
+relay-api.workspace = true
+relay-backend.workspace = true
+relay-ui.workspace = true
+sagui = { workspace = true, features = ["winit", "native", "a11y", "dialogs"] }
+directories = "6"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

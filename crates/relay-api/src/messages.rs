@@ -29,14 +29,25 @@ impl Payload {
 pub enum Reading {
     Empty,
     /// JSON text, indented.
-    Json { text: String },
-    Text { text: String },
+    Json {
+        text: String,
+    },
+    Text {
+        text: String,
+    },
     /// Protobuf, as JSON. More than one for a batch.
-    Protobuf { type_name: String, messages: Vec<String>, unknown_fields: bool },
+    Protobuf {
+        type_name: String,
+        messages: Vec<String>,
+        unknown_fields: bool,
+    },
     /// Bytes that nothing fits.
     Binary,
     /// A rule applies but the bytes do not follow it.
-    Failed { type_name: Option<String>, error: String },
+    Failed {
+        type_name: Option<String>,
+        error: String,
+    },
 }
 
 /// One thing Relay concluded, such as the message type from a token of the subject.
@@ -58,7 +69,9 @@ pub enum Encoding {
     Text,
     Hex,
     Base64,
-    Protobuf { type_name: String },
+    Protobuf {
+        type_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

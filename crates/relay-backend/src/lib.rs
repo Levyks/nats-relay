@@ -55,14 +55,22 @@ impl Backend {
     /// Opens the database, making it if it is not there. Must run within tokio.
     pub async fn open(config: Config) -> Result<Self> {
         std::fs::create_dir_all(&config.data_dir).map_err(|error| {
-            ApiError::Internal(format!("cannot make {}: {error}", config.data_dir.display()))
+            ApiError::Internal(format!(
+                "cannot make {}: {error}",
+                config.data_dir.display()
+            ))
         })?;
         let vault = match config.key {
             Some(key) => Vault::new(&key),
             None => Vault::from_file(&config.data_dir.join("relay.key"))?,
         };
         let store = Store::open(config.data_dir.join("relay.db")).await?;
-        Ok(Self(Arc::new(Inner { store, vault, hub: Hub::default(), data_dir: config.data_dir })))
+        Ok(Self(Arc::new(Inner {
+            store,
+            vault,
+            hub: Hub::default(),
+            data_dir: config.data_dir,
+        })))
     }
 
     /// Answers the question `name`. `who` is what the transport found out, and never
@@ -86,7 +94,9 @@ impl Backend {
     /// to time while somebody listens, for rights can be taken away.
     pub async fn may_listen(&self, who: &Caller, what: &Listen) -> bool {
         use relay_api::Gate as _;
-        self.allow(who, Needs::View, Some(what.cluster())).await.is_ok()
+        self.allow(who, Needs::View, Some(what.cluster()))
+            .await
+            .is_ok()
     }
 
     /// The database, for the transport's own needs, such as sessions.
