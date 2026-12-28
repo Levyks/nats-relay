@@ -1,0 +1,78 @@
+# Puts a release on Docker Hub when it is published: the programs that were built and
+# tried for it, not new ones. By hand for a release that is out already:
+#
+#   gh workflow run image.yml -f tag=v0.2.1
+name: Image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A published release, such as v0.2.1
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: image
+
+env:
+  IMAGE: levyks/nats-relay
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the tag
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Take the programs of the release
+        run: |
+          version=${TAG#v}
+          mkdir files && cd files
+          gh release download "$TAG" -p 'relay-server-*-linux-*.tar.gz' -p SHA256SUMS
+          sha256sum -c --ignore-missing SHA256SUMS
+          for pair in amd64:x64 arm64:arm64; do
+            from="relay-server-$version-linux-${pair#*:}"
+            out="$RUNNER_TEMP/${pair%:*}/out"
+            tar -xzf "$from.tar.gz"
+            mkdir -p "$out/data" "$out/licenses"
+            cp "$from/relay-server" "$out/"
+            cp "$from/LICENSE" "$from/THIRD-PARTY-LICENSES.txt" "$out/licenses/"
+          done
+      # What the stage `server` of the Dockerfile compiles comes from those files.
+      - name: Try it
+        run: |
+          docker buildx build --platform linux/amd64 --build-context "server=$RUNNER_TEMP/amd64" --load -t try .
+          docker run -d --name try try
+          for _ in $(seq 20); do docker exec try /relay-server health && exit 0; sleep 1; done
+          docker logs try
+          exit 1
+      - name: Push
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          docker login -u "${IMAGE%/*}" --password-stdin <<< "$DOCKERHUB_TOKEN"
+          version=${TAG#v}
+          images=()
+          for arch in amd64 arm64; do
+            docker buildx build --platform "linux/$arch" --build-context "server=$RUNNER_TEMP/$arch" \
+              --provenance=false --metadata-file "$arch.json" \
+              --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" .
+            images+=("$IMAGE@$(jq -r '."containerimage.digest"' "$arch.json")")
+          done
+          tags=(-t "$IMAGE:$version")
+          # An older release must not become the one that everybody gets.
+          if [ "$(gh release view --json tagName --jq .tagName)" = "$TAG" ]; then
+            tags+=(-t "$IMAGE:${version%.*}" -t "$IMAGE:latest")
+          fi
+          docker buildx imagetools create "${tags[@]}" "${images[@]}"
+          docker buildx imagetools inspect "$IMAGE:$version"
+          docker logout
