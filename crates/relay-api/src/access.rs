@@ -13,9 +13,68 @@ pub enum Caller {
     Local,
     /// Somebody signed in to the web console.
     User(UserId),
+    /// A program with an access token of this user.
+    Token(TokenId, UserId),
     /// Nobody yet.
     Nobody,
 }
+
+impl Caller {
+    /// Whose work this is; `None` for the desktop and for nobody.
+    pub fn user(&self) -> Option<UserId> {
+        match self {
+            Self::User(id) | Self::Token(_, id) => Some(*id),
+            Self::Local | Self::Nobody => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct TokenId(pub i64);
+
+/// What a program shows instead of signing in. It may do what it was given and its user
+/// may do as well.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Token {
+    pub id: TokenId,
+    pub user: String,
+    pub name: String,
+    pub created: Time,
+    pub expires: Time,
+    pub used: Option<Time>,
+    /// The clusters it was given, by name.
+    pub access: Vec<(String, Rights)>,
+}
+
+/// The rights a token can have.
+pub const TOKEN_RIGHTS: Rights = Rights::WRITE;
+/// The longest life of a token.
+pub const TOKEN_DAYS: u32 = 365;
+
+/// All that a token may ask; everything else is refused, whatever rights it has. This is
+/// also the documented API: `tests/api.rs` of the server keeps an example of each.
+pub const TOKEN_QUESTIONS: &[&str] = &[
+    "ClusterList",
+    "OverviewGet",
+    "RateHistory",
+    "ServerList",
+    "EventPage",
+    "ConnectionList",
+    "ReachOf",
+    "StreamList",
+    "StreamGet",
+    "ConsumerList",
+    "ConsumerGet",
+    "MessageList",
+    "MessageGet",
+    "BucketList",
+    "KeyList",
+    "KeyHistory",
+    "Publish",
+    "Request",
+    "KeyPut",
+    "KeyDelete",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct User {
@@ -98,6 +157,8 @@ pub struct AuditEntry {
     pub at: Time,
     /// Kept as text, so that it outlives the user and the cluster.
     pub user: String,
+    /// The name of the token, where a program did it.
+    pub token: Option<String>,
     pub cluster: String,
     /// The name of the question, such as `StreamPurge`.
     pub action: String,
@@ -143,6 +204,13 @@ crate::op::ops! {
     AccessNames { cluster: ClusterId } -> Vec<(Holder, String)>, Configure;
     /// `None` takes the access away.
     AccessSet { cluster: ClusterId, holder: Holder, rights: Option<Rights> } -> (), Configure;
+
+    /// The caller's own tokens, or, for an administrator, those of `everybody`.
+    TokenList { everybody: bool } -> Vec<Token>, SignedIn;
+    /// Answers the token itself, which is shown this once.
+    TokenCreate { name: String, days: u32, access: Vec<(ClusterId, Rights)> } -> String, SignedIn;
+    /// One's own, or any for an administrator.
+    TokenDelete { id: TokenId } -> (), SignedIn;
 
     /// Newest first, before `before`.
     AuditPage { before: Option<i64>, limit: u32 } -> Vec<AuditEntry>, Admin;

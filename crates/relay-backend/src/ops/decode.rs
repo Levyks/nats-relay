@@ -64,10 +64,7 @@ impl State {
     }
 
     fn recording(&self, who: &Caller, cluster: ClusterId) -> Arc<Recording> {
-        let user = match who {
-            Caller::User(UserId(id)) => Some(*id),
-            _ => None,
-        };
+        let user = who.user().map(|UserId(id)| id);
         let mut all = self.recordings.lock().unwrap();
         if !all.contains_key(&(user, cluster)) && all.len() >= RECORDINGS {
             let idle = all

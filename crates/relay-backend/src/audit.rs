@@ -11,23 +11,22 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// How often a failed sign-in of one name from one address is written down.
+/// How often the same failed sign-in, or the same reading by a token, is written down.
 const AGAIN: Duration = Duration::from_secs(60);
-/// The names and addresses that are remembered for that.
+/// How many of them are remembered for that.
 const REMEMBERED: usize = 10_000;
 /// The characters of a name that somebody typed to sign in.
 const NAME: usize = 64;
 
-/// When each name and address last failed.
+/// When each of some things last happened, to write down not every time.
 #[derive(Default)]
-pub(crate) struct Failures(Mutex<HashMap<(String, IpAddr), Instant>>);
+pub(crate) struct Seen(Mutex<HashMap<String, Instant>>);
 
-impl Failures {
-    /// Whether this failure is to be written down. A full table takes no more, so
-    /// that a flood of new names fills neither it nor the log.
-    fn first(&self, name: &str, from: IpAddr, now: Instant) -> bool {
+impl Seen {
+    /// Whether this is to be written down. A full table takes no more, so that a flood
+    /// of new names fills neither it nor the log.
+    fn first(&self, key: String, now: Instant) -> bool {
         let mut seen = self.0.lock().unwrap();
-        let key = (name.to_lowercase(), from);
         if seen.get(&key).is_some_and(|at| now - *at < AGAIN) {
             return false;
         }
@@ -61,6 +60,25 @@ pub(crate) fn is_noted(name: &str) -> bool {
     relay_api::is_op(name)
         && !PRIVATE.contains(&name)
         && VERBS.iter().any(|verb| name.contains(verb))
+}
+
+/// Whether a program reads contents, which is written down as well: who gave it the token
+/// may want to know what left Relay. Once a minute for each stream and key.
+pub(crate) fn is_read_by_token(backend: &Backend, who: &Caller, name: &str, body: &str) -> bool {
+    const READS: &[&str] = &["MessageList", "MessageGet", "KeyHistory"];
+    let Caller::Token(token, _) = who else {
+        return false;
+    };
+    if !READS.contains(&name) {
+        return false;
+    }
+    let mut body: Value = serde_json::from_str(body).unwrap_or_default();
+    let cluster = body.get("cluster").and_then(Value::as_i64);
+    if let Some(body) = body.as_object_mut() {
+        body.remove("seq");
+    }
+    let key = format!("{} {name} {cluster:?} {}", token.0, target(&body));
+    backend.reads.first(key, Instant::now())
 }
 
 /// What was changed, from the fields that name things. Bodies, values and secrets
@@ -119,23 +137,23 @@ pub(crate) async fn note(
     body: &str,
     error: Option<&ApiError>,
 ) {
-    let user_name = match backend.standing(who).await {
-        Ok(None) => "local".to_owned(),
-        Ok(Some(standing)) => standing.name,
+    let user = match backend.standing(who).await {
+        Ok(None) => ("local".to_owned(), None),
+        Ok(Some(standing)) => (standing.name, standing.token),
         // Nobody is signed in: there is no person to write down.
         Err(_) => return,
     };
     let body: Value = serde_json::from_str(body).unwrap_or_default();
     let (action, target) = (name.to_owned(), target(&body));
     let error = error.map(ToString::to_string);
-    write(backend, user_name, cluster_name, action, target, error).await;
+    write(backend, user, cluster_name, action, target, error).await;
 }
 
-/// Puts one entry in the log.
+/// Puts one entry in the log. `user` is a name, and that of the token where it is one.
 #[queries]
 pub(crate) async fn write(
     backend: &Backend,
-    user_name: String,
+    (user_name, token): (String, Option<String>),
     cluster_name: String,
     action: String,
     target: String,
@@ -146,6 +164,7 @@ pub(crate) async fn write(
         insert!(AuditRow {
             at_ms,
             user_name: user_name.clone(),
+            token: token.clone(),
             cluster_name: cluster_name.clone(),
             action: action.clone(),
             target: target.clone(),
@@ -171,12 +190,24 @@ impl Backend {
         error: Option<&ApiError>,
     ) {
         let name: String = name.trim().chars().take(NAME).collect();
-        if error.is_some() && !self.failures.first(&name, network, Instant::now()) {
+        if error.is_some()
+            && !self
+                .failures
+                .first(format!("{} {network}", name.to_lowercase()), Instant::now())
+        {
             return;
         }
         let error = error.map(ToString::to_string);
         let target = address.to_string();
-        write(self, name, String::new(), "SignIn".into(), target, error).await;
+        write(
+            self,
+            (name, None),
+            String::new(),
+            "SignIn".into(),
+            target,
+            error,
+        )
+        .await;
     }
 }
 
@@ -208,16 +239,15 @@ mod tests {
 
     #[test]
     fn a_flood_of_failures_is_written_once_a_minute_for_each() {
-        let failures = Failures::default();
-        let (a, b) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        let failures = Seen::default();
         let now = Instant::now();
-        assert!(failures.first("ann", a, now));
-        assert!(!failures.first("Ann", a, now + AGAIN / 2));
-        assert!(failures.first("ann", b, now));
-        assert!(failures.first("bob", a, now));
-        assert!(failures.first("ann", a, now + AGAIN));
+        assert!(failures.first("ann a".into(), now));
+        assert!(!failures.first("ann a".into(), now + AGAIN / 2));
+        assert!(failures.first("ann b".into(), now));
+        assert!(failures.first("bob a".into(), now));
+        assert!(failures.first("ann a".into(), now + AGAIN));
         for i in 0..REMEMBERED + 10 {
-            failures.first(&format!("name{i}"), a, now + AGAIN);
+            failures.first(format!("name{i}"), now + AGAIN);
         }
         assert!(failures.0.lock().unwrap().len() <= REMEMBERED);
     }
@@ -228,7 +258,7 @@ mod tests {
         let (backend, _dir) = crate::tests::backend().await;
         write(
             &backend,
-            "a".into(),
+            ("a".into(), None),
             String::new(),
             "A".into(),
             String::new(),
@@ -242,6 +272,7 @@ mod tests {
                     id: 100_001,
                     at_ms: 0,
                     user_name: "b",
+                    token: None,
                     cluster_name: "",
                     action: "B",
                     target: "",

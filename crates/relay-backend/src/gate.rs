@@ -1,18 +1,31 @@
 //! Who may do what. Every question and every listener passes here.
 
-use crate::schema::{cluster_access, clusters, members, users};
-use crate::{Backend, Result};
+use crate::schema::{cluster_access, clusters, members, token_access, tokens, users};
+use crate::{Backend, Result, now};
 use queria_sqlite::Db;
 use queria_sqlite::prelude::*;
 use relay_api::Code;
-use relay_api::{ApiError, Caller, ClusterId, Gate, Needs, Rights, UserId};
+use relay_api::access::TOKEN_RIGHTS;
+use relay_api::{ApiError, Caller, ClusterId, Gate, Needs, Rights, TokenId, UserId};
 use std::collections::HashMap;
 
 /// What the database says about a user.
 pub(crate) struct Standing {
     pub name: String,
+    /// Never with a token, whoever it belongs to.
     pub admin: bool,
     pub can_add_clusters: bool,
+    /// The name of the token.
+    pub token: Option<String>,
+    limit: Limit,
+}
+
+/// Whose access counts, where it is not everything.
+#[derive(Clone, Copy)]
+pub(crate) struct Limit {
+    /// `None` for an administrator.
+    user: Option<i64>,
+    token: Option<i64>,
 }
 
 #[queries]
@@ -20,20 +33,41 @@ impl Backend {
     /// `None` for the person at the desktop. Read anew each time, so that a change
     /// of rights holds at once.
     pub(crate) async fn standing(&self, who: &Caller) -> Result<Option<Standing>> {
-        let id = match who {
+        let (id, token) = match who {
             Caller::Local => return Ok(None),
             Caller::Nobody => return Err(ApiError::SignedOut),
-            Caller::User(UserId(id)) => *id,
+            Caller::User(UserId(id)) => (*id, None),
+            Caller::Token(TokenId(token), UserId(id)) => (*id, Some(*token)),
         };
-        let user = self
+        let at = now().0;
+        let (user, named) = self
             .store
-            .run(move |db| users().filter(|u| u.id == id && !u.disabled).optional(db))
-            .await?
-            .ok_or(ApiError::SignedOut)?;
+            .run(move |db| {
+                let user = users().filter(|u| u.id == id && !u.disabled).optional(db)?;
+                let named = match token {
+                    Some(token) => tokens()
+                        .filter(|t| t.id == token && t.user_id == id && t.expires_ms > at)
+                        .select(|t| t.name)
+                        .optional(db)?,
+                    None => None,
+                };
+                Ok((user, named))
+            })
+            .await?;
+        let user = user.ok_or(ApiError::SignedOut)?;
+        if token.is_some() && named.is_none() {
+            return Err(ApiError::SignedOut);
+        }
+        let person = token.is_none();
         Ok(Some(Standing {
             name: user.name,
-            admin: user.admin,
-            can_add_clusters: user.admin || user.can_add_clusters,
+            admin: person && user.admin,
+            can_add_clusters: person && (user.admin || user.can_add_clusters),
+            token: named,
+            limit: Limit {
+                user: (!user.admin).then_some(id),
+                token,
+            },
         }))
     }
 
@@ -54,7 +88,7 @@ impl Backend {
     /// the caller has no access to is said not to exist.
     pub(crate) async fn rights(&self, who: &Caller, cluster: ClusterId) -> Result<(Rights, bool)> {
         let standing = self.standing(who).await?;
-        let limited = limited(who, standing.as_ref());
+        let limit = standing.map(|s| s.limit);
         let ClusterId(id) = cluster;
         let (read_only, given) = self
             .store
@@ -63,8 +97,8 @@ impl Backend {
                     .filter(|c| c.id == id)
                     .select(|c| c.read_only)
                     .optional(db)?;
-                let given = match limited {
-                    Some(user) => given(db, user)?.remove(&id).unwrap_or_default(),
+                let given = match limit {
+                    Some(limit) => given(db, limit)?.on(id),
                     None => Rights::ALL,
                 };
                 Ok((read_only, given))
@@ -77,18 +111,50 @@ impl Backend {
     }
 }
 
-/// The user whose access counts; `None` for the desktop and administrators, who may do
-/// everything.
-pub(crate) fn limited(who: &Caller, standing: Option<&Standing>) -> Option<i64> {
-    match (who, standing) {
-        (Caller::User(UserId(id)), Some(standing)) if !standing.admin => Some(*id),
-        _ => None,
+impl Standing {
+    pub(crate) fn limit(&self) -> Limit {
+        self.limit
     }
+}
+
+/// The rights on each cluster. `None` is no limit of that kind.
+pub(crate) struct Given {
+    user: Option<HashMap<i64, Rights>>,
+    token: Option<HashMap<i64, Rights>>,
+}
+
+impl Given {
+    /// What both the user and the token have.
+    pub(crate) fn on(&self, cluster: i64) -> Rights {
+        let of = |all: &Option<HashMap<i64, Rights>>| match all {
+            Some(all) => all.get(&cluster).copied().unwrap_or_default(),
+            None => Rights::ALL,
+        };
+        of(&self.user).both(of(&self.token))
+    }
+}
+
+#[queries]
+pub(crate) fn given(db: &Db, limit: Limit) -> queria_sqlite::Result<Given> {
+    let user = limit.user.map(|id| of_user(db, id)).transpose()?;
+    let token = match limit.token {
+        Some(id) => {
+            let rows = token_access().filter(|a| a.token_id == id).to_vec(db)?;
+            let rights = |text: &str| Rights::from_text(text).both(TOKEN_RIGHTS).complete();
+            Some(
+                rows.iter()
+                    .map(|row| (row.cluster_id, rights(&row.rights)))
+                    .collect(),
+            )
+        }
+        None => None,
+    };
+    Ok(Given { user, token })
 }
 
 /// What a user may do on each cluster: their own rights and those of all their groups.
 #[queries]
-pub(crate) fn given(db: &Db, user: i64) -> queria_sqlite::Result<HashMap<i64, Rights>> {
+fn of_user(db: &Db, user: i64) -> queria_sqlite::Result<HashMap<i64, Rights>> {
     let mut rows = cluster_access().filter(|a| a.user_id == user).to_vec(db)?;
     let groups = members()
         .filter(|m| m.user_id == user)

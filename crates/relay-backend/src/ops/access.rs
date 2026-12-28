@@ -34,16 +34,15 @@ impl Handle<WhoAmI> for Backend {
     #[queries]
     async fn handle(&self, who: &Caller, _: WhoAmI) -> Result<Me> {
         let standing = self.standing(who).await?;
-        let user = match (standing.as_ref(), who) {
-            (Some(_), Caller::User(UserId(id))) => {
-                let id = *id;
+        let user = match who.user() {
+            Some(UserId(id)) => {
                 let row = self
                     .store
                     .run(move |db| users().filter(|u| u.id == id).optional(db))
                     .await?;
                 Some(user(&row.ok_or(ApiError::SignedOut)?))
             }
-            _ => None,
+            None => None,
         };
         Ok(Me {
             user,
@@ -89,7 +88,7 @@ fn chosen(row: &Preference) -> Preferences {
 fn owner(who: &Caller) -> Result<Option<i64>> {
     match who {
         Caller::Local => Ok(None),
-        Caller::User(UserId(id)) => Ok(Some(*id)),
+        Caller::User(UserId(id)) | Caller::Token(_, UserId(id)) => Ok(Some(*id)),
         Caller::Nobody => Err(ApiError::SignedOut),
     }
 }
@@ -195,9 +194,13 @@ impl Handle<UserList> for Backend {
 }
 
 pub(crate) fn valid_name(name: &str) -> Result<String> {
+    named(name, Code::UserNameLength)
+}
+
+pub(crate) fn named(name: &str, wrong: Code) -> Result<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
-        return Err(ApiError::Invalid(Code::UserNameLength.say()));
+        return Err(ApiError::Invalid(wrong.say()));
     }
     Ok(name.to_owned())
 }
@@ -219,10 +222,7 @@ impl Handle<UserSave> for Backend {
             }
             None => None,
         };
-        let me = match who {
-            Caller::User(id) => Some(*id),
-            _ => None,
-        };
+        let me = who.user();
         let (id, admin, disabled) = (op.id, op.admin, op.disabled);
         let can_add_clusters = op.can_add_clusters;
         let created_ms = now().0;
@@ -296,7 +296,7 @@ impl Handle<UserSave> for Backend {
 impl Handle<UserDelete> for Backend {
     #[queries]
     async fn handle(&self, who: &Caller, op: UserDelete) -> Result<()> {
-        if *who == Caller::User(op.id) {
+        if who.user() == Some(op.id) {
             return Err(ApiError::Invalid(Code::DeleteSelf.say()));
         }
         let UserId(id) = op.id;
@@ -344,6 +344,7 @@ impl Handle<AuditPage> for Backend {
                 id: row.id,
                 at: Time(row.at_ms),
                 user: row.user_name,
+                token: row.token,
                 cluster: row.cluster_name,
                 action: row.action,
                 target: row.target,

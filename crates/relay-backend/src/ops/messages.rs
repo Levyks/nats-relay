@@ -261,10 +261,7 @@ impl Backend {
     async fn writer(&self, who: &Caller) -> Result<Writer> {
         let standing = self.standing(who).await?;
         Ok(Writer {
-            id: match who {
-                Caller::User(UserId(id)) => Some(*id),
-                _ => None,
-            },
+            id: who.user().map(|UserId(id)| id),
             admin: standing.is_none_or(|s| s.admin),
         })
     }
@@ -408,10 +405,7 @@ struct Watch {
 
 impl Watch {
     fn take(backend: &Backend, who: &Caller) -> Result<Self> {
-        let who = match who {
-            Caller::User(UserId(id)) => Some(*id),
-            _ => None,
-        };
+        let who = who.user().map(|UserId(id)| id);
         let mut all = backend.watches.0.lock().unwrap();
         let own = all.get(&who).copied().unwrap_or(0);
         if own >= WATCHES_EACH {

@@ -105,6 +105,12 @@ impl Rights {
         Self(self.0 | others.0)
     }
 
+    /// Those that are in both sets.
+    #[must_use]
+    pub fn both(self, others: Self) -> Self {
+        Self(self.0 & others.0)
+    }
+
     #[must_use]
     pub fn without(self, right: Right) -> Self {
         Self(self.0 & !(1 << right as u8))

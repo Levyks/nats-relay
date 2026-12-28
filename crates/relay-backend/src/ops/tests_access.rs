@@ -659,3 +659,225 @@ async fn what_reaches_a_subject_takes_the_rights_for_that_subject() {
         assert_eq!(said, no, "{rights:?} {subject} {push}");
     }
 }
+
+/// A cluster, a user who may do `rights` there, and what makes tokens for them.
+async fn with_ann(rights: Rights) -> (Backend, tempfile::TempDir, ClusterId, UserId) {
+    let (backend, dir) = backend().await;
+    let cluster = ask(&backend, &Caller::Local, ClusterAdd { config: config() })
+        .await
+        .unwrap();
+    let ann = add_user(&backend, "ann", false).await;
+    give(&backend, cluster, ann, Some(rights)).await;
+    (backend, dir, cluster, ann)
+}
+
+async fn give(backend: &Backend, cluster: ClusterId, user: UserId, rights: Option<Rights>) {
+    let holder = Holder::User(user);
+    let op = AccessSet {
+        cluster,
+        holder,
+        rights,
+    };
+    ask(backend, &Caller::Local, op).await.unwrap();
+}
+
+fn token(name: &str, cluster: ClusterId, rights: Rights) -> TokenCreate {
+    TokenCreate {
+        name: name.into(),
+        days: 90,
+        access: vec![(cluster, rights)],
+    }
+}
+
+/// A new token, as the server sees who holds it.
+async fn program(backend: &Backend, who: &Caller, op: TokenCreate) -> Caller {
+    let secret = ask(backend, who, op).await.unwrap();
+    backend.token(&secret).await.unwrap()
+}
+
+async fn rights_on(backend: &Backend, who: &Caller) -> Option<Rights> {
+    let list = ask(backend, who, ClusterList {}).await.unwrap();
+    list.first().map(|c| c.rights)
+}
+
+#[tokio::test]
+async fn a_token_may_do_what_it_and_its_user_may() {
+    let (backend, _dir, cluster, ann) = with_ann(Rights::MANAGE).await;
+    let person = Caller::User(ann);
+    let who = program(&backend, &person, token("script", cluster, Rights::READ)).await;
+    assert_eq!(rights_on(&backend, &who).await, Some(Rights::READ));
+
+    // Less for the user is less for the token, at once, and more is not more.
+    give(&backend, cluster, ann, Some(Rights::LOOK)).await;
+    assert_eq!(rights_on(&backend, &who).await, Some(Rights::LOOK));
+    give(&backend, cluster, ann, Some(Rights::ALL)).await;
+    assert_eq!(rights_on(&backend, &who).await, Some(Rights::READ));
+    give(&backend, cluster, ann, None).await;
+    assert_eq!(rights_on(&backend, &who).await, None);
+}
+
+#[tokio::test]
+async fn a_token_of_an_administrator_is_none() {
+    let (backend, _dir, cluster, _) = with_ann(Rights::LOOK).await;
+    let root = Caller::User(add_user(&backend, "root", true).await);
+    let other = ClusterConfig {
+        name: "other".into(),
+        ..config()
+    };
+    let hidden = ask(&backend, &root, ClusterAdd { config: other }).await;
+    assert!(hidden.is_ok());
+    let who = program(&backend, &root, token("ai", cluster, Rights::LOOK)).await;
+    // It sees the one cluster it was given.
+    let seen = ask(&backend, &who, ClusterList {}).await.unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!((seen[0].id, seen[0].rights), (cluster, Rights::LOOK));
+    let publish = backend
+        .allow_all(&who, Rights::of(&[Right::Publish]), cluster)
+        .await;
+    assert!(matches!(publish, Err(ApiError::Forbidden(_))));
+}
+
+#[tokio::test]
+async fn a_token_asks_only_what_is_on_the_list() {
+    use relay_api::{access, clusters, decode, jetstream, kv, messages, monitor};
+    let (backend, _dir, cluster, _) = with_ann(Rights::ALL).await;
+    let root = Caller::User(add_user(&backend, "root", true).await);
+    let who = program(&backend, &root, token("ai", cluster, TOKEN_RIGHTS)).await;
+    let all = [
+        access::NAMES,
+        clusters::NAMES,
+        decode::NAMES,
+        jetstream::NAMES,
+        kv::NAMES,
+        messages::NAMES,
+        monitor::NAMES,
+    ]
+    .concat();
+    assert!(TOKEN_QUESTIONS.iter().all(|name| all.contains(name)));
+    let refused = Err(ApiError::Forbidden(relay_api::Code::NotForTokens.say()));
+    for name in all {
+        // Refused before the question is read, and the others only for its content.
+        let answer = backend.call(&who, name, "nonsense").await;
+        assert_eq!(
+            answer == refused,
+            !TOKEN_QUESTIONS.contains(&name),
+            "{name}"
+        );
+    }
+    let rates = Listen::Rates { cluster };
+    assert!(backend.listen(&who, rates.clone()).await.is_err());
+}
+
+#[tokio::test]
+async fn a_token_ends_with_its_time_and_with_its_user() {
+    let (backend, _dir, cluster, ann) = with_ann(Rights::READ).await;
+    let person = Caller::User(ann);
+    let secret = ask(&backend, &person, token("a", cluster, Rights::LOOK))
+        .await
+        .unwrap();
+    let who = backend.token(&secret).await.unwrap();
+    assert!(matches!(who, Caller::Token(_, user) if user == ann));
+    assert_eq!(backend.token("relay_other").await, Ok(Caller::Nobody));
+    assert_eq!(backend.token(&secret[6..]).await, Ok(Caller::Nobody));
+    // It signs nobody in, and a session is no token.
+    assert_eq!(backend.session(&secret).await, Ok(Caller::Nobody));
+    let list = |everybody| TokenList { everybody };
+    let mine = ask(&backend, &person, list(false)).await.unwrap();
+    assert!(mine[0].used.is_some());
+    assert_eq!(mine[0].access, [("orders".to_owned(), Rights::LOOK)]);
+
+    let save = change_user(ann, "ann", false, true);
+    ask(&backend, &Caller::Local, save).await.unwrap();
+    assert_eq!(backend.token(&secret).await, Ok(Caller::Nobody));
+    let asked = ask(&backend, &who, ClusterList {}).await;
+    assert_eq!(asked, Err(ApiError::SignedOut));
+    let save = change_user(ann, "ann", false, false);
+    ask(&backend, &Caller::Local, save).await.unwrap();
+    assert!(backend.token(&secret).await != Ok(Caller::Nobody));
+
+    let past = crate::now().0;
+    expire(&backend, past).await;
+    assert_eq!(backend.token(&secret).await, Ok(Caller::Nobody));
+    let asked = ask(&backend, &who, ClusterList {}).await;
+    assert_eq!(asked, Err(ApiError::SignedOut));
+}
+
+#[queries]
+async fn expire(backend: &Backend, at: i64) {
+    backend
+        .store
+        .run(move |db| {
+            crate::schema::tokens()
+                .filter(|t| t.id > 0)
+                .update(db, |t| [t.expires_ms.set(at)])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn tokens_belong_to_who_made_them() {
+    let (backend, _dir, cluster, ann) = with_ann(Rights::READ).await;
+    let ann = Caller::User(ann);
+    let bob = Caller::User(add_user(&backend, "bob", false).await);
+    let root = Caller::User(add_user(&backend, "root", true).await);
+    // Only what one has, only what a token can have, and something at all.
+    for (rights, who) in [
+        (Rights::WRITE, &ann),
+        (Rights::NONE, &ann),
+        (Rights::LOOK, &bob),
+        (Rights::MANAGE, &root),
+    ] {
+        let answer = ask(&backend, who, token("x", cluster, rights)).await;
+        assert!(matches!(answer, Err(ApiError::Invalid(_))), "{answer:?}");
+    }
+    for days in [0, TOKEN_DAYS + 1] {
+        let op = TokenCreate {
+            days,
+            ..token("x", cluster, Rights::LOOK)
+        };
+        assert!(ask(&backend, &ann, op).await.is_err());
+    }
+    let op = token("ann's", cluster, Rights::READ);
+    ask(&backend, &ann, op).await.unwrap();
+    let list = |everybody| TokenList { everybody };
+    let id = ask(&backend, &ann, list(false)).await.unwrap()[0].id;
+    assert!(ask(&backend, &bob, list(false)).await.unwrap().is_empty());
+    assert!(ask(&backend, &bob, list(true)).await.is_err());
+    assert_eq!(ask(&backend, &root, list(true)).await.unwrap().len(), 1);
+    let gone = ask(&backend, &bob, TokenDelete { id }).await;
+    assert!(matches!(gone, Err(ApiError::NotFound(_))));
+    ask(&backend, &root, TokenDelete { id }).await.unwrap();
+    assert!(ask(&backend, &ann, list(false)).await.unwrap().is_empty());
+    let made = ask(&backend, &Caller::Local, token("x", cluster, Rights::LOOK));
+    assert!(made.await.is_err());
+}
+
+#[tokio::test]
+async fn what_a_token_reads_is_written_down_once_a_minute() {
+    let (backend, _dir, cluster, ann) = with_ann(Rights::READ).await;
+    let person = Caller::User(ann);
+    let who = program(&backend, &person, token("ai", cluster, Rights::READ)).await;
+    let look = |seq| relay_api::jetstream::MessageGet {
+        cluster,
+        stream: "ORDERS".into(),
+        seq,
+    };
+    // Nothing answers there, which changes nothing about the log.
+    for seq in [1, 2] {
+        let _ = ask(&backend, &who, look(seq)).await;
+        let _ = ask(&backend, &person, look(seq)).await;
+    }
+    let page = AuditPage {
+        before: None,
+        limit: 50,
+    };
+    let log = ask(&backend, &Caller::Local, page).await.unwrap();
+    let read: Vec<_> = log.iter().filter(|e| e.action == "MessageGet").collect();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].token.as_deref(), Some("ai"));
+    assert_eq!((&*read[0].user, &*read[0].cluster), ("ann", "orders"));
+    let made = log.iter().find(|e| e.action == "TokenCreate").unwrap();
+    assert_eq!((&*made.target, &made.token), ("ai", &None));
+}

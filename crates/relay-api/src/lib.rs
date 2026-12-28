@@ -17,7 +17,7 @@ mod op;
 mod rights;
 pub mod said;
 
-pub use access::{Caller, User, UserId};
+pub use access::{Caller, TokenId, User, UserId};
 pub use clusters::ClusterId;
 pub use live::{Listen, LiveEvent};
 pub use op::{ApiError, Gate, Handle, Needs, Op};

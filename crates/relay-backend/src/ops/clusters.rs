@@ -1,7 +1,7 @@
 //! The clusters Relay knows: who sees them, how they are reached, and what their
 //! credentials allow.
 
-use crate::gate::{given, limited};
+use crate::gate::given;
 use crate::hub::{Nats, PATIENCE, part};
 use crate::schema::{Cluster as Row, ClusterAccessRow, clusters};
 use crate::{Backend, Result, now};
@@ -260,12 +260,12 @@ impl Handle<ClusterList> for Backend {
     #[queries]
     async fn handle(&self, who: &Caller, _: ClusterList) -> Result<Vec<Cluster>> {
         let standing = self.standing(who).await?;
-        let limited = limited(who, standing.as_ref());
+        let limit = standing.map(|s| s.limit());
         let (rows, granted) = self
             .store
             .run(move |db| {
                 let rows = clusters().filter(|c| c.id > 0).to_vec(db)?;
-                let granted = limited.map(|user| given(db, user)).transpose()?;
+                let granted = limit.map(|limit| given(db, limit)).transpose()?;
                 Ok((rows, granted))
             })
             .await?;
@@ -274,7 +274,7 @@ impl Handle<ClusterList> for Backend {
             .filter_map(|row| {
                 let rights = match &granted {
                     None => Rights::ALL,
-                    Some(granted) => *granted.get(&row.id).filter(|r| !r.is_empty())?,
+                    Some(granted) => Some(granted.on(row.id)).filter(|r| !r.is_empty())?,
                 };
                 Some(shown(row, rights, self.hub.link(ClusterId(row.id))))
             })
@@ -321,10 +321,7 @@ impl Handle<ClusterAdd> for Backend {
         let (shown, secrets) = part(config);
         let text =
             serde_json::to_string(&shown).map_err(|error| ApiError::Internal(error.to_string()))?;
-        let creator = match who {
-            Caller::User(UserId(id)) => Some(*id),
-            _ => None,
-        };
+        let creator = who.user().map(|UserId(id)| id);
         let created_ms = now().0;
         let backend = self.clone();
         self.store

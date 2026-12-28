@@ -11,7 +11,7 @@ use relay_api::Code;
 use relay_api::{ApiError, Caller, UserId};
 use sha2::{Digest, Sha256};
 
-const DAY: i64 = 24 * 60 * 60 * 1000;
+pub(crate) const DAY: i64 = 24 * 60 * 60 * 1000;
 /// A session that is not used for this long is over.
 const IDLE: i64 = 30 * DAY;
 /// And it is over after this long whatever happens.
@@ -24,7 +24,7 @@ const MOST: usize = 32;
 /// The name of the first user.
 const ADMIN: &str = "admin";
 
-fn hash_of(token: &str) -> String {
+pub(crate) fn hash_of(token: &str) -> String {
     Sha256::digest(token.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -154,7 +154,15 @@ impl Backend {
         if let Ok(Some(standing)) = standing {
             let action = "SignOut".into();
             let none = String::new();
-            audit::write(self, standing.name, none.clone(), action, none, None).await;
+            audit::write(
+                self,
+                (standing.name, None),
+                none.clone(),
+                action,
+                none,
+                None,
+            )
+            .await;
         }
         Ok(())
     }
@@ -212,7 +220,7 @@ impl Backend {
             let action = "FirstAdmin".into();
             audit::write(
                 self,
-                "server".into(),
+                ("server".into(), None),
                 String::new(),
                 action,
                 ADMIN.into(),

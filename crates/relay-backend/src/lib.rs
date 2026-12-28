@@ -22,7 +22,8 @@ pub use live::{Listener, Tap};
 pub use store::Store;
 
 use hub::Hub;
-use relay_api::{ApiError, Caller, Listen};
+use relay_api::access::TOKEN_QUESTIONS;
+use relay_api::{ApiError, Caller, Code, Listen};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -64,7 +65,8 @@ pub struct Inner {
     pub(crate) monitors: ops::monitor::Monitors,
     pub(crate) decode: ops::decode::State,
     pub(crate) watches: ops::messages::Watches,
-    pub(crate) failures: audit::Failures,
+    pub(crate) failures: audit::Seen,
+    pub(crate) reads: audit::Seen,
     /// Bounds the password hashes at work.
     pub(crate) hashing: Arc<tokio::sync::Semaphore>,
     ldap: Option<Box<dyn PasswordCheck>>,
@@ -101,6 +103,7 @@ impl Backend {
             decode: Default::default(),
             watches: Default::default(),
             failures: Default::default(),
+            reads: Default::default(),
             hashing: Arc::new(tokio::sync::Semaphore::new(password::AT_ONCE)),
             ldap: config.ldap,
             #[cfg(feature = "testing")]
@@ -111,7 +114,10 @@ impl Backend {
     /// Answers the question `name`. `who` is what the transport found out, and never
     /// anything a request says about itself.
     pub async fn call(&self, who: &Caller, name: &str, body: &str) -> Result<String> {
-        if !audit::is_noted(name) {
+        if matches!(who, Caller::Token(..)) && !TOKEN_QUESTIONS.contains(&name) {
+            return Err(ApiError::Forbidden(Code::NotForTokens.say()));
+        }
+        if !audit::is_noted(name) && !audit::is_read_by_token(self, who, name, body) {
             return relay_api::dispatch(self, who, name, body).await;
         }
         // Read before: the cluster may be gone afterwards.
@@ -124,6 +130,9 @@ impl Backend {
     /// Starts to listen. It ends when the [`Listener`] is dropped.
     pub async fn listen(&self, who: &Caller, what: Listen) -> Result<Listener> {
         use relay_api::Gate as _;
+        if matches!(who, Caller::Token(..)) {
+            return Err(ApiError::Forbidden(Code::NotForTokens.say()));
+        }
         self.allow(who, what.needs(), Some(what.cluster())).await?;
         live::start(self, who, what).await
     }

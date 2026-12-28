@@ -14,6 +14,7 @@ pub struct AuditRow {
     pub action: String,
     pub target: String,
     pub error: Option<String>,
+    pub token: Option<String>,
 }
 
 #[table("cluster_access")]
@@ -126,6 +127,33 @@ pub struct Session {
     pub seen_ms: i64,
 }
 
+#[table("token_access")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TokenAccessRow {
+    #[key]
+    #[belongs_to(Token)]
+    pub token_id: i64,
+    #[key]
+    #[belongs_to(Cluster)]
+    pub cluster_id: i64,
+    pub rights: String,
+}
+
+#[table("tokens")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Token {
+    #[key]
+    #[default]
+    pub id: i64,
+    #[belongs_to(User)]
+    pub user_id: i64,
+    pub name: String,
+    pub token_hash: String,
+    pub created_ms: i64,
+    pub expires_ms: i64,
+    pub used_ms: Option<i64>,
+}
+
 #[table("user_groups")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct UserGroup {
@@ -166,6 +194,8 @@ pub const TABLES: &[&queria_sqlite::TableInfo] = &[
     Profile::TABLE,
     Schema::TABLE,
     Session::TABLE,
+    TokenAccessRow::TABLE,
+    Token::TABLE,
     UserGroup::TABLE,
     User::TABLE,
 ];
@@ -176,4 +206,5 @@ pub const MIGRATIONS: &[queria_sqlite::Migration<'static>] = queria_sqlite::migr
     "../migrations/V2__preferences.sql",
     "../migrations/V3__ldap.sql",
     "../migrations/V4__groups.sql",
+    "../migrations/V5__tokens.sql",
 ];
