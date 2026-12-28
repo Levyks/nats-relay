@@ -140,8 +140,8 @@ impl Handle<PreferencesSet> for Backend {
                     }
                     insert!(Preference {
                         user_id,
-                        theme: theme.clone(),
-                        language: language.clone()
+                        theme: &theme,
+                        language: &language
                     })
                     .run(tx)?;
                     Ok(())
@@ -179,7 +179,7 @@ impl Handle<ChangePassword> for Backend {
                 db.write(|tx| {
                     users()
                         .filter(|u| u.id == id)
-                        .update(tx, |u| [u.password.set(hash.clone())])?;
+                        .update(tx, |u| [u.password.set(&hash)])?;
                     sessions().filter(|s| s.user_id == id).delete(tx)?;
                     Ok(())
                 })
@@ -247,7 +247,7 @@ impl Handle<UserSave> for Backend {
                     }
                     let id = match id {
                         None => insert!(Row {
-                            name: name.clone(),
+                            name: &name,
                             password: hash.clone().unwrap_or_default(),
                             admin,
                             can_add_clusters,
@@ -275,15 +275,14 @@ impl Handle<UserSave> for Backend {
                                 return Ok(Err(last_admin()));
                             }
                             users().filter(|u| u.id == id).update(tx, |u| {
-                                [
-                                    u.name.set(name.clone()),
-                                    u.password
-                                        .set(hash.clone().unwrap_or_else(|| old.password.clone())),
-                                    u.admin.set(admin),
-                                    u.can_add_clusters.set(can_add_clusters),
-                                    u.disabled.set(disabled),
-                                    u.ldap.set(ldap),
-                                ]
+                                set!(u {
+                                    name: &name,
+                                    password: hash.as_ref().unwrap_or(&old.password),
+                                    admin,
+                                    can_add_clusters,
+                                    disabled,
+                                    ldap,
+                                })
                             })?;
                             // Saving a user of LDAP again is no new password.
                             let new_password = hash.is_some() && !(old.ldap && ldap);
@@ -350,22 +349,21 @@ impl Handle<AuditPage> for Backend {
                     .filter(|a| {
                         let mut all = vec![a.id.lt(before)];
                         for word in &filter.search {
-                            let text = || word.text.clone();
                             all.push(Cond::any([
-                                a.user_name.contains_ignore_case(text()),
-                                a.token.contains_ignore_case(text()),
-                                a.cluster_name.contains_ignore_case(text()),
-                                a.action.contains_ignore_case(text()),
-                                a.target.contains_ignore_case(text()),
-                                a.error.contains_ignore_case(text()),
-                                a.action.is_in(word.also.clone()),
+                                a.user_name.contains_ignore_case(&word.text),
+                                a.token.contains_ignore_case(&word.text),
+                                a.cluster_name.contains_ignore_case(&word.text),
+                                a.action.contains_ignore_case(&word.text),
+                                a.target.contains_ignore_case(&word.text),
+                                a.error.contains_ignore_case(&word.text),
+                                a.action.is_in(&word.also),
                             ]));
                         }
                         if let Some(user) = &filter.user {
-                            all.push(a.user_name.eq_ignore_case(user.clone()));
+                            all.push(a.user_name.eq_ignore_case(user));
                         }
                         if let Some(cluster) = &filter.cluster {
-                            all.push(a.cluster_name.eq_ignore_case(cluster.clone()));
+                            all.push(a.cluster_name.eq_ignore_case(cluster));
                         }
                         if let Some(program) = filter.program {
                             all.push(if program {

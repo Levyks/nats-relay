@@ -86,7 +86,7 @@ impl Backend {
                             .delete(tx)?;
                     }
                     insert!(Session {
-                        token_hash: token_hash.clone(),
+                        token_hash: &token_hash,
                         user_id,
                         created_ms: at,
                         seen_ms: at
@@ -205,7 +205,7 @@ impl Backend {
                     }
                     insert!(User {
                         name: ADMIN,
-                        password: hash.clone(),
+                        password: &hash,
                         admin: true,
                         can_add_clusters: true,
                         created_ms

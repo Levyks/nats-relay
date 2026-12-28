@@ -384,11 +384,11 @@ impl Handle<ProfileSave> for Backend {
                 profiles()
                     .filter(|p| p.id == id && p.cluster_id == cluster_id)
                     .update(db, |p| {
-                        [
-                            p.name.set(name.clone()),
-                            p.enabled.set(enabled),
-                            p.body.set(body.clone()),
-                        ]
+                        set!(p {
+                            name,
+                            enabled,
+                            body
+                        })
                     })?;
                 Ok(id)
             })
@@ -436,7 +436,7 @@ impl Handle<ProfileSetOrder> for Backend {
                         let id = *id;
                         profiles()
                             .filter(|p| p.id == id)
-                            .update(tx, |p| [p.body.set(body.clone())])?;
+                            .update(tx, |p| [p.body.set(body)])?;
                     }
                     Ok(())
                 })

@@ -205,12 +205,12 @@ pub(crate) async fn write(
     let written = backend.store.run(move |db| {
         insert!(AuditRow {
             at_ms,
-            user_name: user_name.clone(),
-            token: token.clone(),
-            cluster_name: cluster_name.clone(),
-            action: action.clone(),
-            target: target.clone(),
-            error: error.clone(),
+            user_name: &user_name,
+            token: &token,
+            cluster_name: &cluster_name,
+            action: &action,
+            target: &target,
+            error: &error,
             room
         })
         .run(db)?;

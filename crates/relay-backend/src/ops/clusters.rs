@@ -335,8 +335,8 @@ impl Handle<ClusterAdd> for Backend {
                         return Ok(Err(invalid("There are too many clusters.")));
                     }
                     let id = insert!(Row {
-                        name: shown.name.clone(),
-                        config: text.clone(),
+                        name: &shown.name,
+                        config: &text,
                         secrets: None,
                         production: shown.production,
                         read_only: shown.read_only,
@@ -350,7 +350,7 @@ impl Handle<ClusterAdd> for Backend {
                     };
                     clusters()
                         .filter(|c| c.id == id)
-                        .update(tx, |c| [c.secrets.set(Some(sealed.clone()))])?;
+                        .update(tx, |c| [c.secrets.set(&sealed)])?;
                     if let Some(user_id) = creator {
                         insert!(ClusterAccessRow {
                             cluster_id: id,
@@ -396,13 +396,13 @@ impl Handle<ClusterChange> for Backend {
                         return Ok(Err(ApiError::Conflict(Code::ClusterChanged.say())));
                     }
                     clusters().filter(|c| c.id == id).update(tx, |c| {
-                        [
-                            c.name.set(shown.name.clone()),
-                            c.config.set(text.clone()),
-                            c.secrets.set(Some(sealed.clone())),
-                            c.production.set(shown.production),
-                            c.read_only.set(shown.read_only),
-                        ]
+                        set!(c {
+                            name: &shown.name,
+                            config: &text,
+                            secrets: &sealed,
+                            production: shown.production,
+                            read_only: shown.read_only,
+                        })
                     })?;
                     Ok(Ok(()))
                 })

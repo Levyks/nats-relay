@@ -336,13 +336,13 @@ impl Handle<DraftSave> for Backend {
                 self.store
                     .run(move |db| {
                         drafts().filter(|d| d.id == id).update(db, |d| {
-                            [
-                                d.name.set(name.clone()),
-                                d.body.set(body.clone()),
-                                d.request.set(request),
-                                d.shared.set(shared),
-                                d.changed_ms.set(changed_ms),
-                            ]
+                            set!(d {
+                                name,
+                                body,
+                                request,
+                                shared,
+                                changed_ms,
+                            })
                         })?;
                         Ok(id)
                     })

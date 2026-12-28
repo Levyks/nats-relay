@@ -73,7 +73,7 @@ impl Handle<GroupSave> for Backend {
                             }
                             user_groups()
                                 .filter(|g| g.id == id)
-                                .update(tx, |g| [g.name.set(name.clone())])?;
+                                .update(tx, |g| [g.name.set(&name)])?;
                             id
                         }
                         None => {
@@ -82,7 +82,7 @@ impl Handle<GroupSave> for Backend {
                                 return Ok(Err(error));
                             }
                             insert!(UserGroup {
-                                name: name.clone(),
+                                name: &name,
                                 created_ms
                             })
                             .id(tx)?

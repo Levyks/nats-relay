@@ -168,8 +168,8 @@ impl Handle<TokenCreate> for Backend {
                     }
                     let token_id = insert!(Row {
                         user_id,
-                        name: name.clone(),
-                        token_hash: token_hash.clone(),
+                        name: &name,
+                        token_hash: &token_hash,
                         created_ms,
                         expires_ms,
                         used_ms: None
