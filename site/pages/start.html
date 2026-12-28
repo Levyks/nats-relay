@@ -31,7 +31,7 @@
 
   nats:
     image: nats:2.15-alpine
-    command: ["--jetstream", "--store_dir=/data", "--http_port=8222"]
+    command: ["--name=nats-1", "--jetstream", "--store_dir=/data", "--http_port=8222"]
     volumes:
       - nats-data:/data
     restart: unless-stopped

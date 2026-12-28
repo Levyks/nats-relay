@@ -36,6 +36,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=relay-registry-$TARGE
     && cp "target/$triple/release/relay-server" /out/relay-server
 
 FROM gcr.io/distroless/static-debian13:nonroot
+LABEL org.opencontainers.image.title="Relay" \
+      org.opencontainers.image.description="A console for NATS" \
+      org.opencontainers.image.url="https://levyks.github.io/nats-relay/" \
+      org.opencontainers.image.source="https://github.com/Levyks/nats-relay"
 COPY --from=server /out/relay-server /relay-server
 # A new volume takes over the owner of this folder.
 COPY --from=server --chown=65532:65532 --chmod=700 /out/data /data
