@@ -22,7 +22,8 @@ RELAY_LDAP_USER: uid={name},ou=people,dc=example,dc=com</code></pre>
 
 <h2 id="active-directory">Active Directory</h2>
 <p>It takes a name in the form of a mail address. This has not been tried with a real one yet:</p>
-<pre><code>RELAY_LDAP_USER: {name}@example.com</code></pre>
+<pre><code>RELAY_LDAP_USER: "{name}@example.com"</code></pre>
+<p>In YAML the quotes are needed here, because the value begins with <code>{</code>.</p>
 
 <h2 id="leaving">When somebody leaves</h2>
 <p>Relay asks the directory only when somebody signs in. A session that is open already goes on, for up to 90 days, after the account in the directory is gone. To end it at once, disable or delete the user in Relay too.</p>
