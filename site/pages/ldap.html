@@ -4,7 +4,7 @@
 <p>Set two environment variables. In <code>compose.yaml</code>, for LLDAP:</p>
 <pre><code>RELAY_LDAP_URL: ldaps://lldap.example.com:6360
 RELAY_LDAP_USER: uid={name},ou=people,dc=example,dc=com</code></pre>
-<p><code>RELAY_LDAP_USER</code> says what a user is called in the directory. <code>{name}</code> becomes the name that the user has in Relay. When it starts, Relay writes to its log whether the directory answers.</p>
+<p><code>RELAY_LDAP_USER</code> says what a user is called in the directory. <code>{name}</code> becomes the name that the user has in Relay. When it starts, Relay writes to its log which addresses of the directory answer.</p>
 
 <h2 id="users">2. Mark the users</h2>
 <p>Under <b>Users</b>, add or edit a user and tick <b>Sign in with LDAP</b>. The name must be the same as in the directory. The user has no password in Relay from then on.</p>
@@ -21,9 +21,12 @@ RELAY_LDAP_USER: uid={name},ou=people,dc=example,dc=com</code></pre>
 <p>With <code>ldap://</code> and without <code>RELAY_LDAP_STARTTLS</code>, passwords travel to the directory unencrypted. Use that only for a directory on the same computer or in the same private container network.</p>
 
 <h2 id="active-directory">Active Directory</h2>
-<p>It takes a name in the form of a mail address. This has not been tried with a real one yet:</p>
+<p>It takes a name in the form of a mail address, made of the login name (<code>sAMAccountName</code>) and the domain:</p>
 <pre><code>RELAY_LDAP_USER: "{name}@example.com"</code></pre>
 <p>In YAML the quotes are needed here, because the value begins with <code>{</code>.</p>
+
+<h2 id="several">Several servers</h2>
+<p>The name in <code>RELAY_LDAP_URL</code> can stand for several servers, as the name of a domain does in Active Directory. When one of them does not answer or hangs up, Relay asks the next, and the log names the one that failed. A wrong password is not tried again elsewhere.</p>
 
 <h2 id="leaving">When somebody leaves</h2>
 <p>Relay asks the directory only when somebody signs in. A session that is open already goes on, for up to 90 days, after the account in the directory is gone. To end it at once, disable or delete the user in Relay too.</p>
