@@ -32,10 +32,12 @@ impl Programs {
     }
 }
 
-/// Whether the request shows a token, or something in the place of one. Then it is that
-/// which counts, and never a cookie beside it.
+/// Whether the request shows a token. Then it is that which counts, and never a cookie
+/// beside it. A proxy in front of Relay may have a sign-in of its own, and a browser sends
+/// that along with the cookie.
 pub(crate) fn has(headers: &HeaderMap) -> bool {
-    headers.contains_key(header::AUTHORIZATION)
+    shown(headers)
+        .is_some_and(|token| token.starts_with("relay_") || !headers.contains_key(header::COOKIE))
 }
 
 /// Whether this is an address for programs, asked as they do.

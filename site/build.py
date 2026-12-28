@@ -1,5 +1,7 @@
 """Writes the website to site/out: `python site/build.py`. Needs only Python."""
 
+import html
+import json
 import re
 import shutil
 from pathlib import Path
@@ -17,6 +19,8 @@ PAGES = [
     ("access", "Users and access", "Users and access", "Groups, and what users and groups can do on each cluster."),
     ("ldap", "Sign in with LDAP", "Sign in with LDAP", "Let an LDAP directory check the passwords of your users."),
     ("messages", "Read messages", "Read messages", "How Relay reads message bodies, Protobuf and remote calls."),
+    ("mcp", "AI programs", "AI programs", "Let Claude Code and other AI programs look at your clusters over MCP."),
+    ("api", "Tokens and API", "Access tokens and the API", "Ask Relay from a script, with an access token."),
     ("download", "Download", "Download", "The desktop program and the server for Windows and Linux."),
     ("source", "Build it", "Build it from source", "The web console and the desktop program from source."),
 ]
@@ -36,6 +40,44 @@ def picture(match):
     )
 
 
+# What the questions are for, and the permission by its name on the screens.
+QUESTIONS = {
+    "ClusterList": "The clusters that the token sees.",
+    "OverviewGet": "Servers, totals and what needs attention.",
+    "RateHistory": "Messages and bytes per second, as far as Relay was connected.",
+    "ServerList": "The servers of the cluster.",
+    "EventPage": "Events, the newest first.",
+    "ConnectionList": "Connections, by part of a name, address, user or subject.",
+    "ReachOf": "Who would get a message on a subject.",
+    "StreamList": "All streams.",
+    "StreamGet": "One stream.",
+    "ConsumerList": "The consumers of a stream, or with <code>null</code> of all.",
+    "ConsumerGet": "One consumer.",
+    "MessageList": "Messages of a stream. <code>from</code> is also <code>{\"at\": \"before\", \"seq\": 5}</code>, <code>sequence</code> or <code>time</code>, and <code>next</code> is where to go on.",
+    "MessageGet": "One message with its headers and body.",
+    "BucketList": "All key-value buckets.",
+    "KeyList": "Keys of a bucket, by part of a key or a pattern. Go on with <code>after</code>.",
+    "KeyHistory": "A key and its earlier revisions.",
+    "Publish": "Sends a message. With <code>confirm</code> it waits until a stream has stored it.",
+    "Request": "Sends a request and waits for the reply.",
+    "KeyPut": "Writes a key and answers its revision. The value is Base64. <code>expect</code> is also <code>{\"if\": \"new\"}</code> or <code>{\"if\": \"revision\", \"revision\": 3}</code>.",
+    "KeyDelete": "Deletes a key.",
+}
+RIGHTS = {"any": "None", "view": "Look", "read": "Read contents", "publish": "Send messages", "keys": "Write keys"}
+
+
+def questions():
+    """The documented API, from the examples that a test of the server checks."""
+    examples = json.loads((HERE / "api.json").read_text("utf-8"))
+    assert [e["name"] for e in examples] == list(QUESTIONS)
+    code = lambda value: f"<pre><code>{html.escape(json.dumps(value, indent=2, ensure_ascii=False), quote=False)}</code></pre>"
+    return "".join(
+        f'<h3 id="{e["name"]}">{e["name"]}</h3><p>{QUESTIONS[e["name"]]} Permission: {RIGHTS[e["right"]]}.</p>'
+        f'{code(e["question"])}<details><summary>Answer</summary>{code(e["answer"])}</details>'
+        for e in examples
+    )
+
+
 def main():
     shutil.rmtree(OUT, ignore_errors=True)
     shutil.copytree(HERE / "static", OUT)
@@ -44,6 +86,7 @@ def main():
     docs = [p for p in PAGES if p[1]]
     for file, name, title, description in PAGES:
         body = (HERE / "pages" / f"{file}.html").read_text("utf-8")
+        body = body.replace("{{api}}", questions()) if file == "api" else body
         body = re.sub(r"\{\{shot (\w+) \| ([^}]+)\}\}", picture, body)
         # Every heading of a document can be linked to.
         body = re.sub(r'<h2 id="([\w-]+)">(.*?)</h2>', r'<h2 id="\1"><a href="#\1">\2</a></h2>', body)

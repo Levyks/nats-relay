@@ -1,0 +1,37 @@
+<p>Scripts can ask the Relay server the same questions as its screens, with an access token. For an AI program, see <a href="mcp.html">AI programs</a>. The desktop program opens no port and has no tokens.</p>
+
+<h2 id="tokens">Access tokens</h2>
+<p>Everybody makes their own, in <b>Settings</b> under <b>Access tokens</b>, for the clusters and permissions they choose. Relay shows a token once and keeps only a hash of it.</p>
+<ul>
+<li>A token can do what was ticked for it and what its user can do at that moment. Take a permission from the user, and the token has lost it too.</li>
+<li>It can have <b>Look</b>, <b>Read contents</b>, <b>Send messages</b> and <b>Write keys</b>, and nothing more. The token of an administrator is no administrator.</li>
+<li>It ends on its date, at most a year later, when it is deleted, or when its user is disabled or deleted. A new password does not end it.</li>
+<li>Administrators see the tokens of everybody and can delete them.</li>
+</ul>
+<p class="note">LDAP is asked only when somebody signs in. Somebody who leaves your directory keeps their tokens until these expire. Disable the user in Relay to end them at once.</p>
+<p>Without HTTPS a token can be read on its way, as a password can.</p>
+
+<h2 id="ask">Ask a question</h2>
+<p>Every question is a <code>POST</code> with JSON to its own address:</p>
+<pre><code>curl http://relay.example:8480/api/StreamList \
+  -H "Authorization: Bearer $RELAY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"cluster": 1}'</code></pre>
+<p><code>ClusterList</code> tells the numbers of the clusters. Times are milliseconds since 1970 in UTC, and bytes are Base64. <code>null</code> means that there is none, such as no limit.</p>
+
+<h2 id="errors">When it does not work</h2>
+<p>The answer is then an object with <code>kind</code> and, mostly, <code>text</code>, such as <code>{"kind": "not_found", "text": "There is no such cluster."}</code>.</p>
+<div class="table"><table>
+<tr><th>Status</th><th>Why</th></tr>
+<tr><td>400</td><td>The question makes no sense</td></tr>
+<tr><td>401</td><td>The token is wrong, has expired or was deleted</td></tr>
+<tr><td>403</td><td>The token does not have the permission, or this is nothing a token can ask</td></tr>
+<tr><td>404</td><td>There is no such thing, or the token may not see the cluster</td></tr>
+<tr><td>409</td><td>It changed in the meantime</td></tr>
+<tr><td>429</td><td>Too many questions: a token has 600 in five minutes</td></tr>
+<tr><td>502, 503, 504</td><td>NATS cannot be reached, nobody listens on the subject, or there was no answer in time</td></tr>
+</table></div>
+
+<h2 id="questions">The questions</h2>
+<p>A token can ask these and no others. Lists are cut to one entry in the examples.</p>
+{{api}}

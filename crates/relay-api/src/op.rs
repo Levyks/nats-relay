@@ -99,6 +99,12 @@ pub(crate) async fn run<O: Op, H: Handle<O> + Gate>(
     serde_json::to_string(&answer).map_err(|error| ApiError::Internal(error.to_string()))
 }
 
+/// The question written again, by the names of its fields.
+pub(crate) fn again<O: Op>(body: &str) -> Option<String> {
+    let op: O = serde_json::from_str(body).ok()?;
+    serde_json::to_string(&op).ok()
+}
+
 /// Declares the questions of an area.
 ///
 /// `Name { field: Type } -> Answer, Needs;` With the name of a [`Right`] the question
@@ -141,6 +147,13 @@ macro_rules! ops {
 
         pub(crate) fn has(name: &str) -> bool {
             NAMES.contains(&name)
+        }
+
+        pub(crate) fn as_read(name: &str, body: &str) -> Option<String> {
+            match name {
+                $(stringify!($name) => $crate::op::again::<$name>(body),)*
+                _ => None,
+            }
         }
 
         pub(crate) async fn dispatch<H: Handler>(

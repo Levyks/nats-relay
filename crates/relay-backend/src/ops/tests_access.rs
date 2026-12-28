@@ -793,8 +793,14 @@ async fn a_token_ends_with_its_time_and_with_its_user() {
     assert_eq!(asked, Err(ApiError::SignedOut));
     let save = change_user(ann, "ann", false, false);
     ask(&backend, &Caller::Local, save).await.unwrap();
-    assert!(backend.token(&secret).await != Ok(Caller::Nobody));
+    // It does not come back with the user.
+    assert_eq!(backend.token(&secret).await, Ok(Caller::Nobody));
 
+    let secret = ask(&backend, &person, token("b", cluster, Rights::LOOK))
+        .await
+        .unwrap();
+    let who = backend.token(&secret).await.unwrap();
+    assert!(matches!(who, Caller::Token(..)));
     let past = crate::now().0;
     expire(&backend, past).await;
     assert_eq!(backend.token(&secret).await, Ok(Caller::Nobody));
@@ -869,15 +875,23 @@ async fn what_a_token_reads_is_written_down_once_a_minute() {
         let _ = ask(&backend, &who, look(seq)).await;
         let _ = ask(&backend, &person, look(seq)).await;
     }
+    // Written in another way it is the same, and hides nothing.
+    let list = format!(r#"[{}, "ORDERS", 3]"#, cluster.0);
+    let _ = backend.call(&who, "MessageGet", &list).await;
+    let list = format!(r#"[{}, "SECRETS", 3]"#, cluster.0);
+    let _ = backend.call(&who, "MessageGet", &list).await;
     let page = AuditPage {
         before: None,
         limit: 50,
     };
     let log = ask(&backend, &Caller::Local, page).await.unwrap();
     let read: Vec<_> = log.iter().filter(|e| e.action == "MessageGet").collect();
-    assert_eq!(read.len(), 1);
-    assert_eq!(read[0].token.as_deref(), Some("ai"));
-    assert_eq!((&*read[0].user, &*read[0].cluster), ("ann", "orders"));
+    let targets: Vec<_> = read.iter().map(|e| &*e.target).collect();
+    assert_eq!(targets, ["SECRETS / seq 3", "ORDERS / seq 1"]);
+    for entry in read {
+        assert_eq!(entry.token.as_deref(), Some("ai"));
+        assert_eq!((&*entry.user, &*entry.cluster), ("ann", "orders"));
+    }
     let made = log.iter().find(|e| e.action == "TokenCreate").unwrap();
     assert_eq!((&*made.target, &made.token), ("ai", &None));
 }

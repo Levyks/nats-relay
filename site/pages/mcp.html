@@ -1,0 +1,44 @@
+<p>The Relay server can be a set of tools for an AI program: ask it why a consumer is stuck or who receives a subject, and it looks for itself. It speaks MCP, the Model Context Protocol, at the address <code>/mcp</code>. There is nothing more to install. The desktop program does not have it.</p>
+
+<h2 id="connect">Connect Claude Code</h2>
+<ol>
+<li>In Relay, open <b>Settings</b> and, under <b>Access tokens</b>, choose <b>New token</b>. Tick the clusters it may see.</li>
+<li>Relay shows the token once, with a command that is ready to run:
+<pre><code>claude mcp add --scope user --transport http relay http://relay.example:8480/mcp --header "Authorization: Bearer relay_…"</code></pre></li>
+<li>Start a new session and ask, for example: <i>Why is the billing consumer stuck?</i></li>
+</ol>
+<p>Other programs need the same two things: the address, and the token in the header <code>Authorization</code>. A program that cannot send a header cannot connect yet. Relay speaks the versions 2026-07-28, 2025-11-25, 2025-06-18 and 2025-03-26 of the protocol.</p>
+<p>For a team, a file <code>.mcp.json</code> in a project can hold the address, while everybody keeps their own token in an environment variable:</p>
+<pre><code>{
+  "mcpServers": {
+    "relay": {
+      "type": "http",
+      "url": "http://relay.example:8480/mcp",
+      "headers": { "Authorization": "Bearer ${RELAY_TOKEN}" }
+    }
+  }
+}</code></pre>
+
+<h2 id="tools">The tools</h2>
+<p>All of them only read. None acknowledges a message or leaves a consumer behind.</p>
+<div class="table"><table>
+<tr><th>Tool</th><th>What it answers</th><th>Permission</th></tr>
+<tr><td><code>list_clusters</code></td><td>Which clusters there are</td><td>None</td></tr>
+<tr><td><code>cluster_health</code></td><td>Servers, rates, what needs attention, consumers nobody reads from, the latest events</td><td>Look</td></tr>
+<tr><td><code>streams</code></td><td>All streams, or one with its settings, state and consumers</td><td>Look</td></tr>
+<tr><td><code>consumer</code></td><td>How far a consumer is and what holds it up</td><td>Look</td></tr>
+<tr><td><code>who_receives</code></td><td>Who would get a message on a subject</td><td>Look</td></tr>
+<tr><td><code>connections</code></td><td>Connected programs and their traffic</td><td>Look</td></tr>
+<tr><td><code>keys</code></td><td>Buckets, and the names of keys</td><td>Look</td></tr>
+<tr><td><code>search_messages</code></td><td>Messages of a stream by subject, words or time, decoded</td><td>Read contents</td></tr>
+<tr><td><code>read_message</code></td><td>One message, decoded</td><td>Read contents</td></tr>
+<tr><td><code>read_key</code></td><td>The value of a key and its earlier revisions</td><td>Read contents</td></tr>
+</table></div>
+<p>A token without <b>Read contents</b> is not even shown the last three.</p>
+
+<h2 id="care">Before you allow contents</h2>
+<ul>
+<li>What the AI reads goes to the company that runs it. With <b>Read contents</b> that includes messages and the values of keys. Without it, the names of streams, subjects, keys and connections, and addresses, are still seen.</li>
+<li>A message can hold text that is written to trick an AI. Relay marks contents as data, which does not stop every trick. These tools cannot change anything in NATS, but an AI that has other tools could pass on what it read.</li>
+<li>The audit log keeps which token read from which stream or key, once a minute for each, and never the contents.</li>
+</ul>

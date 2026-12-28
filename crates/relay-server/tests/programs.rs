@@ -124,7 +124,9 @@ async fn a_token_needs_no_origin_but_a_wrong_one_is_refused() {
     assert_eq!(relay.send("/api/sign-in", &[good], "{}").await.0, 403);
     assert_eq!(relay.send("/api/sign-out", &[good], "{}").await.0, 403);
 
-    for wrong in ["Bearer relay_no", "Bearer ", "Basic abc"] {
+    let basic = ("authorization", "Basic abc");
+    assert_eq!(relay.send("/mcp", &[basic], "{}").await.0, 401);
+    for wrong in ["Bearer relay_no", "Bearer other"] {
         let wrong = ("authorization", wrong);
         assert_eq!(relay.send(path, &[wrong], "{}").await.0, 401);
         assert_eq!(relay.send("/mcp", &[wrong], "{}").await.0, 401);
@@ -140,6 +142,13 @@ async fn a_cookie_does_not_count_where_a_token_does() {
     let origin = ("origin", "http://relay.test");
     let path = "/api/UserList";
     assert_eq!(relay.send(path, &[cookie, origin], "{}").await.0, 200);
+    // The sign-in of a proxy in front of Relay is not meant for it.
+    for proxy in ["Basic abc", "Bearer eyJ.proxy"] {
+        let proxy = ("authorization", proxy);
+        let from_page = [cookie, origin, proxy];
+        assert_eq!(relay.send(path, &from_page, "{}").await.0, 200);
+        assert_eq!(relay.send(path, &[cookie, proxy], "{}").await.0, 403);
+    }
     let wrong = ("authorization", "Bearer relay_no");
     assert_eq!(
         relay.send(path, &[cookie, origin, wrong], "{}").await.0,

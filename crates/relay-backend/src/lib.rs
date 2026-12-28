@@ -117,13 +117,11 @@ impl Backend {
         if matches!(who, Caller::Token(..)) && !TOKEN_QUESTIONS.contains(&name) {
             return Err(ApiError::Forbidden(Code::NotForTokens.say()));
         }
-        if !audit::is_noted(name) && !audit::is_read_by_token(self, who, name, body) {
+        let Some(entry) = audit::entry(self, who, name, body).await else {
             return relay_api::dispatch(self, who, name, body).await;
-        }
-        // Read before: the cluster may be gone afterwards.
-        let cluster = audit::cluster_name(self, body).await;
+        };
         let answer = relay_api::dispatch(self, who, name, body).await;
-        audit::note(self, who, name, cluster, body, answer.as_ref().err()).await;
+        entry.write(self, answer.as_ref().err()).await;
         answer
     }
 

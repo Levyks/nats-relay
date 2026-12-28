@@ -98,3 +98,6 @@ td:first-child code { white-space: nowrap; }
   td { display: block; padding: 0; border: 0; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+details { margin: 8px 0 28px; }
+summary { cursor: pointer; }
+details pre { max-height: 420px; overflow: auto; }

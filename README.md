@@ -29,6 +29,7 @@ Prefer a window of its own, or a server without Docker? The [latest release](htt
 - Watches live messages, sends messages and requests, and puts remote calls back together.
 - Gives users and groups [permissions](https://levyks.github.io/nats-relay/access.html) for each cluster, and keeps an audit log.
 - Can have an [LDAP directory](https://levyks.github.io/nats-relay/ldap.html) check passwords.
+- Answers scripts and [AI programs](https://levyks.github.io/nats-relay/mcp.html) with an access token, over HTTP and MCP. Only the server does this.
 
 ## Build it
 

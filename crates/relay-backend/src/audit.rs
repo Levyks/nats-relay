@@ -23,21 +23,21 @@ const NAME: usize = 64;
 pub(crate) struct Seen(Mutex<HashMap<String, Instant>>);
 
 impl Seen {
-    /// Whether this is to be written down. A full table takes no more, so that a flood
-    /// of new names fills neither it nor the log.
-    fn first(&self, key: String, now: Instant) -> bool {
+    /// Whether this is to be written down, `None` when the table is full: a flood of new
+    /// names must not fill it.
+    fn first(&self, key: String, now: Instant) -> Option<bool> {
         let mut seen = self.0.lock().unwrap();
         if seen.get(&key).is_some_and(|at| now - *at < AGAIN) {
-            return false;
+            return Some(false);
         }
         if seen.len() >= REMEMBERED {
             seen.retain(|_, at| now - *at < AGAIN);
             if seen.len() >= REMEMBERED {
-                return false;
+                return None;
             }
         }
         seen.insert(key, now);
-        true
+        Some(true)
     }
 }
 
@@ -64,7 +64,7 @@ pub(crate) fn is_noted(name: &str) -> bool {
 
 /// Whether a program reads contents, which is written down as well: who gave it the token
 /// may want to know what left Relay. Once a minute for each stream and key.
-pub(crate) fn is_read_by_token(backend: &Backend, who: &Caller, name: &str, body: &str) -> bool {
+fn is_read_by_token(backend: &Backend, who: &Caller, name: &str, body: &Value) -> bool {
     const READS: &[&str] = &["MessageList", "MessageGet", "KeyHistory"];
     let Caller::Token(token, _) = who else {
         return false;
@@ -72,13 +72,14 @@ pub(crate) fn is_read_by_token(backend: &Backend, who: &Caller, name: &str, body
     if !READS.contains(&name) {
         return false;
     }
-    let mut body: Value = serde_json::from_str(body).unwrap_or_default();
+    let mut body = body.clone();
     let cluster = body.get("cluster").and_then(Value::as_i64);
     if let Some(body) = body.as_object_mut() {
         body.remove("seq");
     }
     let key = format!("{} {name} {cluster:?} {}", token.0, target(&body));
-    backend.reads.first(key, Instant::now())
+    // Rather too much than something that nobody hears of.
+    backend.reads.first(key, Instant::now()).unwrap_or(true)
 }
 
 /// What was changed, from the fields that name things. Bodies, values and secrets
@@ -112,41 +113,71 @@ fn target(body: &Value) -> String {
     text.chars().take(300).collect()
 }
 
-/// The name of the cluster a question is about, or nothing.
-#[queries]
-pub(crate) async fn cluster_name(backend: &Backend, body: &str) -> String {
-    let body: Value = serde_json::from_str(body).unwrap_or_default();
-    let Some(cluster) = body.get("cluster").and_then(Value::as_i64) else {
-        return String::new();
-    };
-    let found = backend.store.run(move |db| {
-        clusters()
-            .filter(|c| c.id == cluster)
-            .select(|c| c.name)
-            .optional(db)
-    });
-    found.await.ok().flatten().unwrap_or_default()
+/// What is to be written down once a question was answered.
+pub(crate) struct Entry {
+    user: (String, Option<String>),
+    cluster: String,
+    action: String,
+    target: String,
 }
 
+/// The entry for a question that is written down. Made before it is answered: afterwards
+/// the cluster may be gone, and the token or the user over.
 #[queries]
-pub(crate) async fn note(
+pub(crate) async fn entry(
     backend: &Backend,
     who: &Caller,
     name: &str,
-    cluster_name: String,
     body: &str,
-    error: Option<&ApiError>,
-) {
+) -> Option<Entry> {
+    if !is_noted(name) && !matches!(who, Caller::Token(..)) {
+        return None;
+    }
+    // As it was understood, and not as it was written.
+    let body = relay_api::as_read(name, body).unwrap_or_default();
+    let body: Value = serde_json::from_str(&body).unwrap_or_default();
+    if !is_noted(name) && !is_read_by_token(backend, who, name, &body) {
+        return None;
+    }
     let user = match backend.standing(who).await {
         Ok(None) => ("local".to_owned(), None),
         Ok(Some(standing)) => (standing.name, standing.token),
         // Nobody is signed in: there is no person to write down.
-        Err(_) => return,
+        Err(_) => return None,
     };
-    let body: Value = serde_json::from_str(body).unwrap_or_default();
-    let (action, target) = (name.to_owned(), target(&body));
-    let error = error.map(ToString::to_string);
-    write(backend, user, cluster_name, action, target, error).await;
+    let cluster = match body.get("cluster").and_then(Value::as_i64) {
+        Some(cluster) => {
+            let found = backend.store.run(move |db| {
+                clusters()
+                    .filter(|c| c.id == cluster)
+                    .select(|c| c.name)
+                    .optional(db)
+            });
+            found.await.ok().flatten().unwrap_or_default()
+        }
+        None => String::new(),
+    };
+    Some(Entry {
+        user,
+        cluster,
+        action: name.to_owned(),
+        target: target(&body),
+    })
+}
+
+impl Entry {
+    pub(crate) async fn write(self, backend: &Backend, error: Option<&ApiError>) {
+        let error = error.map(ToString::to_string);
+        write(
+            backend,
+            self.user,
+            self.cluster,
+            self.action,
+            self.target,
+            error,
+        )
+        .await;
+    }
 }
 
 /// Puts one entry in the log. `user` is a name, and that of the token where it is one.
@@ -194,6 +225,7 @@ impl Backend {
             && !self
                 .failures
                 .first(format!("{} {network}", name.to_lowercase()), Instant::now())
+                .unwrap_or_default()
         {
             return;
         }
@@ -241,11 +273,11 @@ mod tests {
     fn a_flood_of_failures_is_written_once_a_minute_for_each() {
         let failures = Seen::default();
         let now = Instant::now();
-        assert!(failures.first("ann a".into(), now));
-        assert!(!failures.first("ann a".into(), now + AGAIN / 2));
-        assert!(failures.first("ann b".into(), now));
-        assert!(failures.first("bob a".into(), now));
-        assert!(failures.first("ann a".into(), now + AGAIN));
+        assert_eq!(failures.first("ann a".into(), now), Some(true));
+        assert_eq!(failures.first("ann a".into(), now + AGAIN / 2), Some(false));
+        assert_eq!(failures.first("ann b".into(), now), Some(true));
+        assert_eq!(failures.first("bob a".into(), now), Some(true));
+        assert_eq!(failures.first("ann a".into(), now + AGAIN), Some(true));
         for i in 0..REMEMBERED + 10 {
             failures.first(format!("name{i}"), now + AGAIN);
         }

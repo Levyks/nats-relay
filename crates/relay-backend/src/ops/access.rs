@@ -1,6 +1,8 @@
 //! Users, who may use a cluster, and the audit log.
 
-use crate::schema::{AuditRow, Preference, User as Row, audit, preferences, sessions, users};
+use crate::schema::{
+    AuditRow, Preference, User as Row, audit, preferences, sessions, tokens, users,
+};
 use crate::{Backend, Result, now};
 use queria_sqlite::prelude::*;
 use relay_api::Code;
@@ -282,6 +284,10 @@ impl Handle<UserSave> for Backend {
                             let new_password = hash.is_some() && !(old.ldap && ldap);
                             if new_password || disabled {
                                 sessions().filter(|s| s.user_id == id).delete(tx)?;
+                            }
+                            // For good: whoever enables the user again may not know of them.
+                            if disabled {
+                                tokens().filter(|t| t.user_id == id).delete(tx)?;
                             }
                             id
                         }

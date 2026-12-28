@@ -87,6 +87,18 @@ where
     Err(ApiError::Invalid(format!("no such operation: {name}")))
 }
 
+/// The question as Relay understands it, with every field by its name; `None` for one that
+/// makes no sense. What a request looks like may differ: a list of the values also does.
+pub fn as_read(name: &str, body: &str) -> Option<String> {
+    access::as_read(name, body)
+        .or_else(|| clusters::as_read(name, body))
+        .or_else(|| decode::as_read(name, body))
+        .or_else(|| jetstream::as_read(name, body))
+        .or_else(|| kv::as_read(name, body))
+        .or_else(|| messages::as_read(name, body))
+        .or_else(|| monitor::as_read(name, body))
+}
+
 /// Whether there is a question of this name.
 pub fn is_op(name: &str) -> bool {
     access::has(name)
