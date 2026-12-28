@@ -2,7 +2,7 @@
 //! the secrets also as flags.
 
 use relay_backend::{Backend, Config};
-use relay_server::{Options, Server};
+use relay_server::{Ldap, Options, Server};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,12 +19,19 @@ RELAY_TRUSTED_PROXIES    addresses and networks of proxies, whose X-Forwarded-Fo
 RELAY_INSECURE_COOKIES   1 to sign in over plain HTTP
 RELAY_SECRET_KEY         64 hex digits that encrypt the secrets; else a key file in the data folder
 RELAY_ADMIN_PASSWORD     the password of the user admin at the very first start
-RELAY_LOG                what to log, info if not set";
+RELAY_LOG                what to log, info if not set
+
+The password of users who sign in with LDAP, see the documentation:
+RELAY_LDAP_URL           ldaps://ldap.example.com, or ldap://
+RELAY_LDAP_USER          what users are called there, such as uid={name},ou=people,dc=example,dc=com
+RELAY_LDAP_STARTTLS      1 to encrypt a connection of ldap://
+RELAY_LDAP_CA_FILE       certificates in PEM form to trust besides those of the system";
 
 struct Settings {
     listen: String,
     data: PathBuf,
     options: Options,
+    ldap: Option<Ldap>,
 }
 
 fn variable(name: &str) -> Option<String> {
@@ -46,6 +53,7 @@ fn settings() -> Result<Option<Settings>, String> {
             live_check: None,
             trusted_proxies,
         },
+        ldap: Ldap::from_variables(variable)?,
     };
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
@@ -129,9 +137,13 @@ async fn stopped() {
 }
 
 async fn run(settings: Settings) -> Result<(), String> {
+    if let Some(ldap) = settings.ldap.clone() {
+        tokio::spawn(async move { ldap.try_out().await });
+    }
     let backend = Backend::open(Config {
         data_dir: settings.data,
         key: key()?,
+        ldap: settings.ldap.map(|ldap| Box::new(ldap) as _),
     })
     .await
     .map_err(|error| error.to_string())?;

@@ -33,6 +33,7 @@ struct Draft {
     admin: RwSignal<bool>,
     adds: RwSignal<bool>,
     disabled: RwSignal<bool>,
+    ldap: RwSignal<bool>,
     deleting: RwSignal<bool>,
 }
 
@@ -44,6 +45,7 @@ impl Draft {
         self.admin.set(user.is_some_and(|u| u.admin));
         self.adds.set(user.is_some_and(|u| u.can_add_clusters));
         self.disabled.set(user.is_some_and(|u| u.disabled));
+        self.ldap.set(user.is_some_and(|u| u.ldap));
         self.deleting.set(false);
         self.open.set(Some(user.map(|u| u.id)));
     }
@@ -62,6 +64,7 @@ pub(crate) fn list(relay: Relay) -> impl View {
         admin: signal(false),
         adds: signal(false),
         disabled: signal(false),
+        ldap: signal(false),
         deleting: signal(false),
     };
     let me = move || {
@@ -94,6 +97,16 @@ pub(crate) fn list(relay: Relay) -> impl View {
                 .id("role")
                 .flex(2)
                 .hide_below(560.0),
+            Column::computed(t.account, |u: &User| {
+                let t = translations();
+                if u.ldap {
+                    t.by_ldap.get()
+                } else {
+                    t.by_password.get()
+                }
+            })
+            .id("account")
+            .hide_below(720.0),
             Column::computed(t.state, |u: &User| {
                 let t = translations();
                 if u.disabled {
@@ -144,13 +157,6 @@ pub(crate) fn list(relay: Relay) -> impl View {
     stack![parts::page(content), editor].boxed()
 }
 
-/// A box to tick, with what it means under it, where it can wrap.
-fn ticked(name: sagui_i18n::Text, hint: sagui_i18n::Text, value: RwSignal<bool>) -> impl View {
-    col![checkbox(name, value), text(hint).caption().muted().wrap()]
-        .gap(2)
-        .stretch()
-}
-
 fn editor(relay: Relay, draft: Draft, users: Load<Vec<User>>, me: Option<UserId>) -> impl View {
     let t = translations();
     let id = draft.open.get_untracked().flatten();
@@ -165,29 +171,51 @@ fn editor(relay: Relay, draft: Draft, users: Load<Vec<User>>, me: Option<UserId>
     let delete = task(move |id: UserId| relay.call(UserDelete { id }))
         .on_success(move |()| done(translations().deleted.get()));
     let why = move || save.error().or_else(|| delete.error());
-    let hint = if id.is_some() {
+    // Without a directory, only who has it already can keep or lose it.
+    let known = relay
+        .me
+        .with_untracked(|me| me.as_ref().is_some_and(|me| me.ldap));
+    let was = draft.ldap.get_untracked();
+    let mut who = vec![
+        text_input(draft.name)
+            .label(t.name)
+            .validate(|v| {
+                (!v.trim().is_empty())
+                    .then_some(())
+                    .ok_or(translations().missing_name.get())
+            })
+            .boxed(),
+    ];
+    if known || was {
+        who.push(parts::ticked(checkbox(t.ldap_box, draft.ldap), t.ldap_hint).boxed());
+    }
+    // Whoever leaves LDAP needs a password here.
+    let keeps = id.is_some() && !was;
+    let hint = if keeps {
         t.password_keep
     } else {
         t.password_new
     };
+    who.push(
+        show(
+            move || !draft.ldap.get(),
+            password_input(draft.password)
+                .label(t.password)
+                .hint(hint)
+                .validate(move |v| {
+                    let fine = draft.ldap.get_untracked()
+                        || (keeps && v.is_empty())
+                        || v.chars().count() >= 8;
+                    fine.then_some(()).ok_or(translations().short.get())
+                }),
+        )
+        .boxed(),
+    );
     let form = form![
-        text_input(draft.name).label(t.name).validate(|v| {
-            (!v.trim().is_empty())
-                .then_some(())
-                .ok_or(translations().missing_name.get())
-        }),
-        password_input(draft.password)
-            .label(t.password)
-            .hint(hint)
-            .validate(move |v| {
-                let empty_keeps = id.is_some() && v.is_empty();
-                (empty_keeps || v.chars().count() >= 8)
-                    .then_some(())
-                    .ok_or(translations().short.get())
-            }),
-        ticked(t.admin_box, t.admin_hint, draft.admin),
-        ticked(t.adds_box, t.adds_hint, draft.adds),
-        ticked(t.disabled_box, t.disabled_hint, draft.disabled),
+        vstack(who).gap(12).stretch(),
+        parts::ticked(checkbox(t.admin_box, draft.admin), t.admin_hint),
+        parts::ticked(checkbox(t.adds_box, draft.adds), t.adds_hint),
+        parts::ticked(checkbox(t.disabled_box, draft.disabled), t.disabled_hint),
         show(
             move || why().is_some(),
             info_bar(move || why().unwrap_or_default()).danger(),
@@ -199,38 +227,30 @@ fn editor(relay: Relay, draft: Draft, users: Load<Vec<User>>, me: Option<UserId>
     ]
     .on_submit(move || {
         let password = draft.password.get_untracked();
+        let ldap = draft.ldap.get_untracked();
         save.run(UserSave {
             id,
             name: draft.name.get_untracked(),
-            password: (!password.is_empty()).then_some(password),
+            password: (!ldap && !password.is_empty()).then_some(password),
             admin: draft.admin.get_untracked(),
             can_add_clusters: draft.adds.get_untracked(),
             disabled: draft.disabled.get_untracked(),
+            ldap,
         });
     });
     // Nobody deletes themselves.
     let removal = id.filter(|id| Some(*id) != me).map(|id| {
-        either(
-            move || draft.deleting.get(),
-            col![
-                text(move || translations()
-                    .delete_title(draft.name.get_untracked())
-                    .get())
-                .bold()
-                .wrap(),
-                text(t.delete_text).wrap(),
-                row![
-                    button(t.delete_confirm)
-                        .danger()
-                        .busy(move || delete.busy())
-                        .on_click(move || delete.run(id)),
-                    button(t.cancel).on_click(move || draft.deleting.set(false)),
-                ]
-                .gap(8),
-            ]
-            .gap(8)
-            .stretch(),
-            row![button(t.delete).on_click(move || draft.deleting.set(true))],
+        parts::removal(
+            draft.deleting,
+            parts::Removal {
+                button: t.delete,
+                title: t.delete_title(draft.name.get_untracked()).get(),
+                text: t.delete_text,
+                confirm: t.delete_confirm,
+                cancel: t.cancel,
+            },
+            move || delete.busy(),
+            move || delete.run(id),
         )
     });
     let mut parts = vec![form.boxed()];

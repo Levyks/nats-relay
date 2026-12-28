@@ -7,7 +7,7 @@ use relay_api::clusters::ClusterList;
 use relay_api::jetstream::Storage;
 use relay_api::kv::*;
 use relay_api::messages::{Payload, Reading};
-use relay_api::{ApiError, Blob, ClusterId, Level, Time};
+use relay_api::{ApiError, Blob, ClusterId, Rights, Time};
 use relay_ui::testing::Fake;
 use relay_ui::{Page, Route};
 
@@ -100,7 +100,7 @@ fn a_bucket_with_a_key_fits_wide_and_narrow() {
 fn a_viewer_is_offered_nothing_that_writes() {
     let fake = answered().on::<ClusterList>(|_| {
         let mut only_look = cluster(1, "prod");
-        only_look.level = Level::View;
+        only_look.rights = Rights::READ;
         Ok(vec![only_look])
     });
     let (_, mut ui) = open(&fake, key_route(), 1280);

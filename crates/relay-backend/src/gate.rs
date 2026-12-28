@@ -1,33 +1,18 @@
 //! Who may do what. Every question and every listener passes here.
 
-use crate::schema::{clusters, grants, users};
+use crate::schema::{cluster_access, clusters, members, users};
 use crate::{Backend, Result};
-use queria_sqlite::prelude::queries;
+use queria_sqlite::Db;
+use queria_sqlite::prelude::*;
 use relay_api::Code;
-use relay_api::{ApiError, Caller, ClusterId, Gate, Level, Needs, UserId};
+use relay_api::{ApiError, Caller, ClusterId, Gate, Needs, Rights, UserId};
+use std::collections::HashMap;
 
 /// What the database says about a user.
 pub(crate) struct Standing {
     pub name: String,
     pub admin: bool,
     pub can_add_clusters: bool,
-}
-
-pub(crate) fn level_name(level: Level) -> &'static str {
-    match level {
-        Level::View => "view",
-        Level::Publish => "publish",
-        Level::Manage => "manage",
-    }
-}
-
-pub(crate) fn level_of(name: &str) -> Option<Level> {
-    match name {
-        "view" => Some(Level::View),
-        "publish" => Some(Level::Publish),
-        "manage" => Some(Level::Manage),
-        _ => None,
-    }
 }
 
 #[queries]
@@ -52,43 +37,81 @@ impl Backend {
         }))
     }
 
-    /// The caller's level on a cluster, and whether it is read-only. A cluster that
+    /// Whether the caller has every one of these.
+    pub(crate) async fn allow_all(
+        &self,
+        who: &Caller,
+        rights: Rights,
+        cluster: ClusterId,
+    ) -> Result<()> {
+        for right in rights.iter() {
+            self.allow(who, Needs::On(right), Some(cluster)).await?;
+        }
+        Ok(())
+    }
+
+    /// What the caller may do on a cluster, and whether it is read-only. A cluster that
     /// the caller has no access to is said not to exist.
-    pub(crate) async fn level(&self, who: &Caller, cluster: ClusterId) -> Result<(Level, bool)> {
+    pub(crate) async fn rights(&self, who: &Caller, cluster: ClusterId) -> Result<(Rights, bool)> {
         let standing = self.standing(who).await?;
-        let user = match who {
-            Caller::User(UserId(id)) => *id,
-            _ => 0,
-        };
+        let limited = limited(who, standing.as_ref());
         let ClusterId(id) = cluster;
-        let (read_only, grant) = self
+        let (read_only, given) = self
             .store
             .run(move |db| {
                 let read_only = clusters()
                     .filter(|c| c.id == id)
                     .select(|c| c.read_only)
                     .optional(db)?;
-                let grant = grants()
-                    .filter(|g| g.cluster_id == id && g.user_id == user)
-                    .select(|g| g.level)
-                    .optional(db)?;
-                Ok((read_only, grant))
+                let given = match limited {
+                    Some(user) => given(db, user)?.remove(&id).unwrap_or_default(),
+                    None => Rights::ALL,
+                };
+                Ok((read_only, given))
             })
             .await?;
-        let unknown = || ApiError::NotFound(Code::NoCluster.say());
-        let read_only = read_only.ok_or_else(unknown)?;
-        let level = match standing {
-            None => Level::Manage,
-            Some(standing) if standing.admin => Level::Manage,
-            Some(_) => grant.as_deref().and_then(level_of).ok_or_else(unknown)?,
-        };
-        Ok((level, read_only))
+        match read_only {
+            Some(read_only) if !given.is_empty() => Ok((given, read_only)),
+            _ => Err(ApiError::NotFound(Code::NoCluster.say())),
+        }
     }
+}
+
+/// The user whose access counts; `None` for the desktop and administrators, who may do
+/// everything.
+pub(crate) fn limited(who: &Caller, standing: Option<&Standing>) -> Option<i64> {
+    match (who, standing) {
+        (Caller::User(UserId(id)), Some(standing)) if !standing.admin => Some(*id),
+        _ => None,
+    }
+}
+
+/// What a user may do on each cluster: their own rights and those of all their groups.
+#[queries]
+pub(crate) fn given(db: &Db, user: i64) -> queria_sqlite::Result<HashMap<i64, Rights>> {
+    let mut rows = cluster_access().filter(|a| a.user_id == user).to_vec(db)?;
+    let groups = members()
+        .filter(|m| m.user_id == user)
+        .select(|m| m.group_id)
+        .to_vec(db)?;
+    for group in groups {
+        rows.extend(
+            cluster_access()
+                .filter(|a| a.group_id == group)
+                .to_vec(db)?,
+        );
+    }
+    let mut all: HashMap<i64, Rights> = HashMap::new();
+    for row in rows {
+        let rights = all.entry(row.cluster_id).or_default();
+        *rights = rights.and(Rights::from_text(&row.rights)).complete();
+    }
+    Ok(all)
 }
 
 impl Gate for Backend {
     async fn allow(&self, who: &Caller, needs: Needs, cluster: Option<ClusterId>) -> Result<()> {
-        let least = match needs {
+        let right = match needs {
             Needs::Anyone => return Ok(()),
             Needs::SignedIn => return self.standing(who).await.map(drop),
             Needs::Admin => {
@@ -99,20 +122,15 @@ impl Gate for Backend {
                     _ => Ok(()),
                 };
             }
-            Needs::View => Level::View,
-            Needs::Publish => Level::Publish,
-            Needs::Manage | Needs::Configure => Level::Manage,
+            Needs::On(right) => right,
         };
         let cluster =
             cluster.ok_or_else(|| ApiError::Internal("the question names no cluster".into()))?;
-        let (level, read_only) = self.level(who, cluster).await?;
-        if level < least {
-            return Err(ApiError::Forbidden(match least {
-                Level::Publish => Code::OnlyLook.say(),
-                _ => Code::NotManage.say(),
-            }));
+        let (rights, read_only) = self.rights(who, cluster).await?;
+        if !rights.has(right) {
+            return Err(ApiError::Forbidden(Code::NoRight.say()));
         }
-        if read_only && matches!(needs, Needs::Publish | Needs::Manage) {
+        if read_only && right.changes_nats() {
             return Err(ApiError::Forbidden(Code::ReadOnly.say()));
         }
         Ok(())
@@ -124,8 +142,8 @@ impl Gate for Backend {
 mod tests {
     use super::*;
     use crate::Config;
-    use crate::schema::{Cluster, Grant, User};
-    use queria_sqlite::prelude::*;
+    use crate::schema::{Cluster, ClusterAccessRow, Member, User, UserGroup};
+    use relay_api::Right;
 
     async fn backend() -> (Backend, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
@@ -133,6 +151,7 @@ mod tests {
         let backend = Backend::open(Config {
             data_dir,
             key: Some([1; 32]),
+            ldap: None,
         })
         .await
         .unwrap();
@@ -171,18 +190,22 @@ mod tests {
         (backend, dir)
     }
 
-    async fn grant(backend: &Backend, cluster: i64, level: Level) {
-        let level = level_name(level);
+    /// Gives rights to user 2 (`group` 0) or to a group.
+    async fn give(backend: &Backend, cluster_id: i64, group: i64, rights: Rights) {
+        let user_id = (group == 0).then_some(2);
+        let group_id = (group != 0).then_some(group);
         backend
             .store
             .run(move |db| {
-                grants()
-                    .filter(|g| g.cluster_id == cluster && g.user_id == 2)
-                    .delete(db)?;
-                insert!(Grant {
-                    user_id: 2,
-                    cluster_id: cluster,
-                    level
+                match group_id {
+                    Some(id) => cluster_access().filter(|a| a.group_id == id).delete(db)?,
+                    None => cluster_access().filter(|a| a.user_id == 2).delete(db)?,
+                };
+                insert!(ClusterAccessRow {
+                    cluster_id,
+                    user_id,
+                    group_id,
+                    rights: rights.text()
                 })
                 .run(db)?;
                 Ok(())
@@ -191,57 +214,98 @@ mod tests {
             .unwrap();
     }
 
-    const ALL: [Needs; 4] = [Needs::View, Needs::Publish, Needs::Manage, Needs::Configure];
-
-    async fn allowed(backend: &Backend, who: &Caller, cluster: i64) -> Vec<bool> {
+    /// The rights that the gate lets through.
+    async fn allowed(backend: &Backend, who: &Caller, cluster: i64) -> Rights {
         let mut out = Vec::new();
-        for needs in ALL {
-            out.push(
-                backend
-                    .allow(who, needs, Some(ClusterId(cluster)))
-                    .await
-                    .is_ok(),
-            );
+        for right in Right::ALL {
+            let cluster = Some(ClusterId(cluster));
+            if backend.allow(who, Needs::On(right), cluster).await.is_ok() {
+                out.push(right);
+            }
         }
-        out
+        out.into()
     }
 
     #[tokio::test]
-    async fn a_level_includes_the_ones_before_it_and_nothing_else() {
+    async fn each_right_allows_itself_and_nothing_else() {
         let (backend, _dir) = backend().await;
         let ann = Caller::User(UserId(2));
-        // Without a grant the cluster does not even exist.
-        let error = backend
-            .allow(&ann, Needs::View, Some(ClusterId(1)))
-            .await
-            .unwrap_err();
-        let none = backend
-            .allow(&ann, Needs::View, Some(ClusterId(99)))
-            .await
-            .unwrap_err();
+        // Without any the cluster does not even exist.
+        let look = Needs::On(Right::View);
+        let error = backend.allow(&ann, look, Some(ClusterId(1))).await;
+        let none = backend.allow(&ann, look, Some(ClusterId(99))).await;
+        assert!(error.is_err());
         assert_eq!(error, none);
-        for (level, expected) in [
-            (Level::View, [true, false, false, false]),
-            (Level::Publish, [true, true, false, false]),
-            (Level::Manage, [true, true, true, true]),
-        ] {
-            grant(&backend, 1, level).await;
-            assert_eq!(allowed(&backend, &ann, 1).await, expected, "{level:?}");
+        for right in Right::ALL {
+            let rights = Rights::of(&[right]);
+            give(&backend, 1, 0, rights).await;
+            assert_eq!(
+                allowed(&backend, &ann, 1).await,
+                rights.complete(),
+                "{right:?}"
+            );
+            let elsewhere = allowed(&backend, &ann, 2).await;
+            assert_eq!(elsewhere, Rights::NONE, "it is for one cluster");
         }
-        assert_eq!(
-            allowed(&backend, &ann, 2).await,
-            [false; 4],
-            "a grant is for one cluster"
-        );
         assert!(backend.allow(&ann, Needs::Admin, None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_rights_of_all_groups_come_together_with_their_own() {
+        let (backend, _dir) = backend().await;
+        let ann = Caller::User(UserId(2));
+        let groups = |inside: &'static [i64]| {
+            backend.store.run(move |db| {
+                members().filter(|m| m.user_id == 2).delete(db)?;
+                for group_id in inside.iter().copied() {
+                    insert!(Member {
+                        group_id,
+                        user_id: 2
+                    })
+                    .run(db)?;
+                }
+                Ok(())
+            })
+        };
+        backend
+            .store
+            .run(|db| {
+                for (id, name) in [(1, "readers"), (2, "operators")] {
+                    insert!(UserGroup {
+                        id,
+                        name,
+                        created_ms: 0
+                    })
+                    .run(db)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        give(&backend, 1, 1, Rights::READ).await;
+        give(&backend, 1, 2, Rights::of(&[Right::View, Right::Consumers])).await;
+        assert_eq!(allowed(&backend, &ann, 1).await, Rights::NONE);
+        groups(&[1]).await.unwrap();
+        assert_eq!(allowed(&backend, &ann, 1).await, Rights::READ);
+        groups(&[1, 2]).await.unwrap();
+        let both = Rights::READ.and(Rights::of(&[Right::Consumers]));
+        assert_eq!(allowed(&backend, &ann, 1).await, both);
+        give(&backend, 1, 0, Rights::of(&[Right::Keys])).await;
+        let all = both.and(Rights::of(&[Right::Keys]));
+        assert_eq!(allowed(&backend, &ann, 1).await, all);
+        // Out of the groups, their own stay.
+        groups(&[]).await.unwrap();
+        let own = Rights::of(&[Right::View, Right::Keys]);
+        assert_eq!(allowed(&backend, &ann, 1).await, own);
     }
 
     #[tokio::test]
     async fn read_only_holds_for_everybody() {
         let (backend, _dir) = backend().await;
+        let harmless = Rights::of(&[Right::View, Right::Read, Right::Configure]);
         for who in [Caller::Local, Caller::User(UserId(1))] {
-            assert_eq!(allowed(&backend, &who, 1).await, [true; 4]);
-            assert_eq!(allowed(&backend, &who, 2).await, [true, false, false, true]);
+            assert_eq!(allowed(&backend, &who, 1).await, Rights::ALL);
+            assert_eq!(allowed(&backend, &who, 2).await, harmless);
             assert!(backend.allow(&who, Needs::Admin, None).await.is_ok());
         }
     }
@@ -254,7 +318,7 @@ mod tests {
             Caller::User(UserId(3)),
             Caller::User(UserId(42)),
         ] {
-            for needs in [Needs::SignedIn, Needs::Admin, Needs::View] {
+            for needs in [Needs::SignedIn, Needs::Admin, Needs::On(Right::View)] {
                 let answer = backend.allow(&who, needs, Some(ClusterId(1))).await;
                 assert_eq!(answer, Err(ApiError::SignedOut), "{who:?} {needs:?}");
             }

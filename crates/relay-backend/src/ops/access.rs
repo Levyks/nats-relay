@@ -1,9 +1,6 @@
 //! Users, who may use a cluster, and the audit log.
 
-use crate::gate::{level_name, level_of};
-use crate::schema::{
-    AuditRow, Grant, Preference, User as Row, audit, grants, preferences, sessions, users,
-};
+use crate::schema::{AuditRow, Preference, User as Row, audit, preferences, sessions, users};
 use crate::{Backend, Result, now};
 use queria_sqlite::prelude::*;
 use relay_api::Code;
@@ -20,6 +17,7 @@ fn user(row: &Row) -> User {
         admin: row.admin,
         can_add_clusters: row.can_add_clusters,
         disabled: row.disabled,
+        ldap: row.ldap,
         created: Time(row.created_ms),
     }
 }
@@ -50,6 +48,7 @@ impl Handle<WhoAmI> for Backend {
         Ok(Me {
             user,
             can_add_clusters: standing.is_none_or(|s| s.can_add_clusters),
+            ldap: self.ldap.is_some(),
             version: env!("CARGO_PKG_VERSION").into(),
         })
     }
@@ -162,6 +161,9 @@ impl Handle<ChangePassword> for Backend {
                     .optional(db)
             })
             .await?;
+        if old.as_deref() == Some("") {
+            return Err(ApiError::Invalid(Code::LdapPassword.say()));
+        }
         if !self.verify_password(op.current, old).await? {
             return Err(ApiError::Forbidden(Code::CurrentPassword.say()));
         }
@@ -192,7 +194,7 @@ impl Handle<UserList> for Backend {
     }
 }
 
-fn valid_name(name: &str) -> Result<String> {
+pub(crate) fn valid_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 64 || name.chars().any(char::is_control) {
         return Err(ApiError::Invalid(Code::UserNameLength.say()));
@@ -204,7 +206,13 @@ impl Handle<UserSave> for Backend {
     #[queries]
     async fn handle(&self, who: &Caller, op: UserSave) -> Result<User> {
         let name = valid_name(&op.name)?;
+        let ldap = op.ldap;
+        if ldap && self.ldap.is_none() {
+            return Err(ApiError::Invalid(Code::LdapOff.say()));
+        }
         let hash = match op.password {
+            // Empty, which no password matches.
+            _ if ldap => Some(String::new()),
             Some(password) => Some(self.hash_password(password).await?),
             None if op.id.is_none() => {
                 return Err(ApiError::Invalid(Code::NewUserPassword.say()));
@@ -237,6 +245,7 @@ impl Handle<UserSave> for Backend {
                             admin,
                             can_add_clusters,
                             disabled,
+                            ldap,
                             created_ms
                         })
                         .id(tx)?,
@@ -244,6 +253,9 @@ impl Handle<UserSave> for Backend {
                             let Some(old) = users().filter(|u| u.id == id).optional(tx)? else {
                                 return Ok(Err(no_such_user()));
                             };
+                            if old.ldap && !ldap && hash.is_none() {
+                                return Ok(Err(ApiError::Invalid(Code::NewUserPassword.say())));
+                            }
                             if disabled && me == Some(UserId(id)) {
                                 return Ok(Err(ApiError::Invalid(Code::DisableSelf.say())));
                             }
@@ -263,9 +275,12 @@ impl Handle<UserSave> for Backend {
                                     u.admin.set(admin),
                                     u.can_add_clusters.set(can_add_clusters),
                                     u.disabled.set(disabled),
+                                    u.ldap.set(ldap),
                                 ]
                             })?;
-                            if hash.is_some() || disabled {
+                            // Saving a user of LDAP again is no new password.
+                            let new_password = hash.is_some() && !(old.ldap && ldap);
+                            if new_password || disabled {
                                 sessions().filter(|s| s.user_id == id).delete(tx)?;
                             }
                             id
@@ -301,73 +316,6 @@ impl Handle<UserDelete> for Backend {
                     }
                     // Sessions, grants and drafts go with the row.
                     users().filter(|u| u.id == id).delete(tx)?;
-                    Ok(Ok(()))
-                })
-            })
-            .await?
-    }
-}
-
-impl Handle<GrantList> for Backend {
-    #[queries]
-    async fn handle(&self, _: &Caller, op: GrantList) -> Result<Vec<(User, Level)>> {
-        let cluster = op.cluster.0;
-        let (granted, all) = self
-            .store
-            .run(move |db| {
-                Ok((
-                    grants().filter(|g| g.cluster_id == cluster).to_vec(db)?,
-                    users().filter(|u| u.id > 0).to_vec(db)?,
-                ))
-            })
-            .await?;
-        let mut list: Vec<(User, Level)> = all
-            .iter()
-            .filter_map(|row| {
-                let grant = granted.iter().find(|g| g.user_id == row.id)?;
-                Some((user(row), level_of(&grant.level)?))
-            })
-            .collect();
-        list.sort_by_key(|(user, _)| user.name.to_lowercase());
-        Ok(list)
-    }
-}
-
-impl Handle<UserNames> for Backend {
-    #[queries]
-    async fn handle(&self, _: &Caller, _: UserNames) -> Result<Vec<(UserId, String)>> {
-        let rows = self
-            .store
-            .run(|db| users().filter(|u| !u.disabled).to_vec(db))
-            .await?;
-        let mut names: Vec<_> = rows.into_iter().map(|u| (UserId(u.id), u.name)).collect();
-        names.sort_by_key(|(_, name)| name.to_lowercase());
-        Ok(names)
-    }
-}
-
-impl Handle<GrantSet> for Backend {
-    #[queries]
-    async fn handle(&self, _: &Caller, op: GrantSet) -> Result<()> {
-        let (cluster_id, user_id) = (op.cluster.0, op.user.0);
-        let level = op.level.map(level_name);
-        self.store
-            .run(move |db| {
-                db.write(|tx| {
-                    if !users().filter(|u| u.id == user_id).exists(tx)? {
-                        return Ok(Err(no_such_user()));
-                    }
-                    grants()
-                        .filter(|g| g.cluster_id == cluster_id && g.user_id == user_id)
-                        .delete(tx)?;
-                    if let Some(level) = level {
-                        insert!(Grant {
-                            user_id,
-                            cluster_id,
-                            level
-                        })
-                        .run(tx)?;
-                    }
                     Ok(Ok(()))
                 })
             })

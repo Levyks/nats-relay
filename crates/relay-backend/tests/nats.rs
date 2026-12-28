@@ -102,6 +102,7 @@ async fn backend() -> (Backend, tempfile::TempDir) {
     let backend = Backend::open(Config {
         data_dir: dir.path().to_owned(),
         key: Some([1; 32]),
+        ldap: None,
     })
     .await
     .unwrap();

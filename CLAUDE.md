@@ -24,6 +24,7 @@ Something missing or broken in sagui: do not work around it silently and do not 
 - `cargo check -p <crate>`, `cargo test -p <crate>`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all`.
 - A changed migration: add `V2__name.sql` in `crates/relay-backend/migrations`, never edit one that is on `main`, then run `queria generate` in `crates/relay-backend` (`cargo install queria-cli`).
 - Tests that need a server run only when `RELAY_TEST_NATS_SERVER` holds the path of a `nats-server` program, which they start themselves on a free port with a temporary folder. Without it they say so and pass.
+- `crates/relay-server/tests/lldap/run.sh` tries LDAP against LLDAP in Docker.
 - Do not open windows on the desktop, download programs or push without being asked.
 - `docker build -t nats-relay .` builds the image. The website is in `site/`: `python site/build.py` writes it to `site/out`, and a push to `main` publishes it.
 - A pushed tag such as `v0.1.0` builds the programs for download and makes a draft of a release (`.github/workflows/release.yml`). The version is in `Cargo.toml`.

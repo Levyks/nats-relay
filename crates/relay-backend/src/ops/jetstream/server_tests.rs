@@ -202,6 +202,7 @@ async fn start() -> Option<Relay> {
     let backend = Backend::open(Config {
         data_dir: dir.path().join("data"),
         key: Some([7; 32]),
+        ldap: None,
     })
     .await
     .unwrap();

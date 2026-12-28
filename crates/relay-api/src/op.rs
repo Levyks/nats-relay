@@ -1,4 +1,4 @@
-use crate::{Caller, ClusterId};
+use crate::{Caller, ClusterId, Right};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fmt;
 use std::future::Future;
@@ -12,15 +12,8 @@ pub enum Needs {
     SignedIn,
     /// To run this console.
     Admin,
-    /// To look at the cluster in the field `cluster`.
-    View,
-    /// To publish and to write values there too.
-    Publish,
-    /// To create, change and delete what is there too.
-    Manage,
-    /// The same right as `Manage`, for what Relay itself keeps about the cluster. It
-    /// is possible on a read-only cluster, where the two above are not.
-    Configure,
+    /// This right on the cluster in the field `cluster`.
+    On(Right),
 }
 
 /// A question to the backend, and its answer.
@@ -108,14 +101,17 @@ pub(crate) async fn run<O: Op, H: Handle<O> + Gate>(
 
 /// Declares the questions of an area.
 ///
-/// `Name { field: Type } -> Answer, Needs;` With `View`, `Publish`, `Manage` or
-/// `Configure` the question must have a field `cluster: ClusterId`, which is what gets checked.
+/// `Name { field: Type } -> Answer, Needs;` With the name of a [`Right`] the question
+/// must have a field `cluster: ClusterId`, which is what gets checked.
 macro_rules! ops {
-    (@cluster $this:ident View) => { Some($this.cluster) };
-    (@cluster $this:ident Publish) => { Some($this.cluster) };
-    (@cluster $this:ident Manage) => { Some($this.cluster) };
-    (@cluster $this:ident Configure) => { Some($this.cluster) };
-    (@cluster $this:ident $other:ident) => {{ let _ = $this; None }};
+    (@needs Anyone) => { $crate::Needs::Anyone };
+    (@needs SignedIn) => { $crate::Needs::SignedIn };
+    (@needs Admin) => { $crate::Needs::Admin };
+    (@needs $right:ident) => { $crate::Needs::On($crate::Right::$right) };
+    (@cluster $this:ident Anyone) => {{ let _ = $this; None }};
+    (@cluster $this:ident SignedIn) => {{ let _ = $this; None }};
+    (@cluster $this:ident Admin) => {{ let _ = $this; None }};
+    (@cluster $this:ident $right:ident) => { Some($this.cluster) };
     ($(
         $(#[$meta:meta])*
         $name:ident { $($(#[$field_meta:meta])* $field:ident: $type:ty),* $(,)? } -> $out:ty, $needs:ident;
@@ -128,7 +124,7 @@ macro_rules! ops {
             impl $crate::Op for $name {
                 type Out = $out;
                 const NAME: &'static str = stringify!($name);
-                const NEEDS: $crate::Needs = $crate::Needs::$needs;
+                const NEEDS: $crate::Needs = $crate::op::ops!(@needs $needs);
                 fn cluster(&self) -> Option<$crate::ClusterId> {
                     let this = self;
                     $crate::op::ops!(@cluster this $needs)

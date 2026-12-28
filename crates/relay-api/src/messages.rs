@@ -1,6 +1,6 @@
 //! What is in a message, and sending one.
 
-use crate::{Blob, ClusterId, Time, UserId};
+use crate::{Blob, ClusterId, Right, Rights, Time, UserId};
 use serde::{Deserialize, Serialize};
 
 /// A body, read as well as Relay can.
@@ -111,18 +111,28 @@ pub struct SavedDraft {
     pub changed: Time,
 }
 
-/// Whether sending this takes the right to manage, for it can change what NATS
-/// keeps or how it runs: every subject whose first part begins with `$`, but the
-/// keys of a bucket (`$KV.<bucket>.<key>`), and a rollup header, which lets a
-/// message take the place of those before it.
-pub fn needs_manage(subject: &str, headers: &[(String, String)]) -> bool {
+/// What sending this takes besides the right to publish, for it can change what NATS
+/// keeps or how it runs. A key of a bucket (`$KV.<bucket>.<key>`) takes the right to
+/// write keys, and every other subject whose first part begins with `$` all that there
+/// are in NATS. A rollup header lets a message take the place of those before it.
+pub fn takes(subject: &str, headers: &[(String, String)]) -> Rights {
     let mut parts = subject.split('.');
     let first = parts.next().unwrap_or_default();
-    let key_of_a_bucket = first == "$KV" && parts.count() >= 2;
-    (first.starts_with('$') && !key_of_a_bucket)
-        || headers
-            .iter()
-            .any(|(name, _)| name.trim().eq_ignore_ascii_case("Nats-Rollup"))
+    let subject = if first == "$KV" && parts.count() >= 2 {
+        Rights::of(&[Right::Keys])
+    } else if first.starts_with('$') {
+        Rights::MANAGE
+    } else {
+        Rights::NONE
+    };
+    let rollup = headers
+        .iter()
+        .any(|(name, _)| name.trim().eq_ignore_ascii_case("Nats-Rollup"));
+    if rollup {
+        subject.and(Rights::of(&[Right::Delete]))
+    } else {
+        subject
+    }
 }
 
 crate::op::ops! {

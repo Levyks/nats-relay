@@ -1,6 +1,6 @@
 //! Users, sessions and who may do what on which cluster.
 
-use crate::{ClusterId, Time};
+use crate::{ClusterId, Rights, Time};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -17,18 +17,6 @@ pub enum Caller {
     Nobody,
 }
 
-/// What a user may do on one cluster. Each level includes those before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Level {
-    /// Look at everything, message contents included.
-    View,
-    /// Publish, send requests and write keys.
-    Publish,
-    /// Create, change, purge and delete, and change the connection itself.
-    Manage,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct User {
     pub id: UserId,
@@ -38,6 +26,8 @@ pub struct User {
     /// May add clusters, which are then theirs to manage and to share.
     pub can_add_clusters: bool,
     pub disabled: bool,
+    /// An LDAP directory checks the password.
+    pub ldap: bool,
     pub created: Time,
 }
 
@@ -46,14 +36,36 @@ pub struct Me {
     /// `None` on the desktop, where nobody signs in.
     pub user: Option<User>,
     pub can_add_clusters: bool,
+    /// The server knows an LDAP directory, so that users can sign in with it.
+    pub ldap: bool,
     pub version: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GroupId(pub i64);
+
+/// Users who get rights together.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Grant {
-    pub user: UserId,
-    pub cluster: ClusterId,
-    pub level: Level,
+pub struct Group {
+    pub id: GroupId,
+    pub name: String,
+    pub members: Vec<UserId>,
+}
+
+/// Who holds rights on a cluster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Holder {
+    Group(GroupId),
+    User(UserId),
+}
+
+/// What a user or a group was given on a cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Access {
+    pub holder: Holder,
+    pub name: String,
+    pub rights: Rights,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,7 +119,8 @@ crate::op::ops! {
 
     UserList {} -> Vec<User>, Admin;
     /// Creates a user, or changes the one with `id`. `password` is required for a new
-    /// one and, for an old one, sets a new password and ends their sessions.
+    /// one and, for an old one, sets a new password and ends their sessions. With `ldap`
+    /// there is none here.
     UserSave {
         id: Option<UserId>,
         name: String,
@@ -115,15 +128,21 @@ crate::op::ops! {
         admin: bool,
         can_add_clusters: bool,
         disabled: bool,
+        ldap: bool,
     } -> User, Admin;
     UserDelete { id: UserId } -> (), Admin;
 
-    /// Who may use a cluster.
-    GrantList { cluster: ClusterId } -> Vec<(User, Level)>, Configure;
-    /// Users by name, to share a cluster with. Shows names only.
-    UserNames { cluster: ClusterId } -> Vec<(UserId, String)>, Configure;
+    GroupList {} -> Vec<Group>, Admin;
+    /// Creates a group, or changes the one with `id`.
+    GroupSave { id: Option<GroupId>, name: String, members: Vec<UserId> } -> Group, Admin;
+    GroupDelete { id: GroupId } -> (), Admin;
+
+    /// Who may use a cluster, and how.
+    AccessList { cluster: ClusterId } -> Vec<Access>, Configure;
+    /// Users and groups by name, to share a cluster with. Shows names only.
+    AccessNames { cluster: ClusterId } -> Vec<(Holder, String)>, Configure;
     /// `None` takes the access away.
-    GrantSet { cluster: ClusterId, user: UserId, level: Option<Level> } -> (), Configure;
+    AccessSet { cluster: ClusterId, holder: Holder, rights: Option<Rights> } -> (), Configure;
 
     /// Newest first, before `before`.
     AuditPage { before: Option<i64>, limit: u32 } -> Vec<AuditEntry>, Admin;

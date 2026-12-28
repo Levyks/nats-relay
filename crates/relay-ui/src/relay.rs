@@ -6,7 +6,7 @@ use crate::words::Failed;
 use crate::{Page, Route, languages};
 use relay_api::access::{Language, Me, Preferences, PreferencesSet, ThemeChoice};
 use relay_api::clusters::Cluster;
-use relay_api::{ClusterId, Level, Listen, LiveEvent, Op};
+use relay_api::{ClusterId, Listen, LiveEvent, Op, Right};
 use sagui::core::reactive::untracked;
 use sagui::localization::Localization;
 use sagui::prelude::*;
@@ -189,16 +189,16 @@ impl Relay {
             .with(|all| all.iter().find(|c| c.id == id).cloned())
     }
 
-    /// Whether the user may change things in NATS at `level`. Tracked. It only hides
-    /// what would fail: the backend decides.
-    pub fn may(self, id: ClusterId, level: Level) -> bool {
+    /// Whether the user has this right now. Tracked. It only hides what would fail: the
+    /// backend decides.
+    pub fn may(self, id: ClusterId, right: Right) -> bool {
         self.cluster(id)
-            .is_some_and(|c| c.level >= level && (!c.read_only || level == Level::View))
+            .is_some_and(|c| c.rights.has(right) && !(c.read_only && right.changes_nats()))
     }
 
     /// Whether the user may change what Relay keeps about a cluster. Tracked.
     pub fn may_configure(self, id: ClusterId) -> bool {
-        self.cluster(id).is_some_and(|c| c.level == Level::Manage)
+        self.may(id, Right::Configure)
     }
 
     pub fn is_admin(self) -> bool {

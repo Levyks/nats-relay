@@ -32,6 +32,11 @@ deleted = "Usuário excluído"
 short = "Use pelo menos 8 caracteres"
 missing_name = "Informe um nome"
 none = "No desktop ninguém entra com senha, então não há usuários aqui."
+account = "Entra com"
+by_password = "Senha"
+by_ldap = "LDAP"
+ldap_box = "Entrar com LDAP"
+ldap_hint = "O diretório LDAP confere a senha. O nome aqui precisa ser o mesmo de lá."
 
 [audit]
 title = "Registro de auditoria"

@@ -2,10 +2,12 @@
 //! keeps other sites of the browser out.
 
 mod assets;
+mod ldap;
 mod limit;
 mod live;
 mod proxy;
 
+pub use ldap::Ldap;
 pub use proxy::{Network, networks};
 
 use axum::Router;

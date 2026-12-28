@@ -1,12 +1,12 @@
 //! The settings of a cluster: how to reach it, what a test says, who may use it,
 //! and forgetting it.
 
-use super::{level_name, translations};
+use super::access::access;
+use super::translations;
 use crate::words::Failed;
 use crate::{Relay, Route, parts};
-use relay_api::access::{GrantList, GrantSet, User, UserId, UserNames};
+use relay_api::ClusterId;
 use relay_api::clusters::*;
-use relay_api::{ClusterId, Level};
 use sagui::prelude::*;
 use sagui::system;
 use sagui_icons as icons;
@@ -495,108 +495,6 @@ fn test_result(result: Option<&Result<TestResult, String>>) -> AnyView {
             card(vstack(all).gap(8).stretch()).boxed()
         }
     }
-}
-
-const LEVELS: [Level; 3] = [Level::View, Level::Publish, Level::Manage];
-
-fn levels(
-    value: impl Bind<Option<Level>> + 'static,
-    name: impl sagui::widgets::label::IntoTextSource,
-) -> impl View {
-    select(LEVELS, |l| *l)
-        .format_label(|level| level_name(*level).get())
-        .selected(value)
-        .accessible_label(name)
-        .width(160.0)
-}
-
-/// Who may use the cluster. Only where people sign in.
-fn access(relay: Relay, cluster: ClusterId) -> impl View {
-    let t = translations().access;
-    let granted = load(move || relay.call(GrantList { cluster }));
-    let names = load(move || relay.call(UserNames { cluster }));
-    let set = task(move |(user, level): (UserId, Option<Level>)| {
-        relay.call(GrantSet {
-            cluster,
-            user,
-            level,
-        })
-    })
-    .on_success(move |()| granted.refresh())
-    .on_error(move |error| {
-        relay.toasts.danger(error);
-        // Shows what still holds.
-        granted.refresh();
-    });
-    let user = signal(None::<UserId>);
-    let level = signal(Some(Level::View));
-    let others = signal(Vec::<(UserId, String)>::new());
-    Effect::new(move || {
-        let have: Vec<UserId> = granted
-            .value()
-            .unwrap_or_default()
-            .iter()
-            .map(|(user, _)| user.id)
-            .collect();
-        let mut names = names.value().unwrap_or_default();
-        names.retain(|(id, _)| !have.contains(id));
-        others.set_if_changed(names);
-    });
-    let rows = granted.view(move |granted: Vec<(User, Level)>| {
-        if granted.is_empty() {
-            return text(translations().access.nobody).muted().wrap().boxed();
-        }
-        let rows: Vec<AnyView> = granted
-            .into_iter()
-            .map(|(user, level)| {
-                let t = translations().access;
-                let id = user.id;
-                let value = Binding::new(
-                    move || Some(level),
-                    move |new: Option<Level>| {
-                        if new.is_some() && new != Some(level) {
-                            set.run((id, new));
-                        }
-                    },
-                );
-                row![
-                    text(user.name.clone()).wrap().flex(1),
-                    levels(value, t.level_of(user.name.clone())),
-                    icon_button(icons::X, t.remove(user.name.clone()))
-                        .quiet()
-                        .on_click(move || set.run((id, None))),
-                ]
-                .gap(8)
-                .align(Alignment::Center)
-                .boxed()
-            })
-            .collect();
-        vstack(rows).gap(8).stretch().boxed()
-    });
-    let add = wrap_panel((
-        select(others, |(id, _)| *id)
-            .label(|(_, name)| name)
-            .selected(user)
-            .placeholder(t.choose)
-            .accessible_label(t.user)
-            .width(220.0),
-        levels(level, t.level),
-        button(t.give)
-            .enabled(move || user.get().is_some())
-            .on_click(move || {
-                if let (Some(id), Some(level)) = (user.get_untracked(), level.get_untracked()) {
-                    set.run((id, Some(level)));
-                    user.set(None);
-                }
-            }),
-    ))
-    .gap(8);
-    section(
-        t.title,
-        col![text(t.text).muted().wrap(), rows, add]
-            .gap(12)
-            .stretch(),
-    )
 }
 
 fn forget(relay: Relay, cluster: ClusterId, name: RwSignal<String>) -> impl View {

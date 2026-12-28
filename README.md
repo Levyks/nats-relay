@@ -27,7 +27,8 @@ Prefer a window of its own, or a server without Docker? The [latest release](htt
 - Says who would get a message on a subject.
 - Manages streams, consumers and Key-Value buckets, and compares revisions of a key.
 - Watches live messages, sends messages and requests, and puts remote calls back together.
-- Gives each user rights for each cluster, and keeps an audit log.
+- Gives users and groups [permissions](https://levyks.github.io/nats-relay/access.html) for each cluster, and keeps an audit log.
+- Can have an [LDAP directory](https://levyks.github.io/nats-relay/ldap.html) check passwords.
 
 ## Build it
 

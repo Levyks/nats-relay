@@ -224,10 +224,10 @@ crate::op::ops! {
     StreamGet { cluster: ClusterId, stream: String } -> Stream, View;
     /// Configuration and state as NATS sends them, as JSON.
     StreamRaw { cluster: ClusterId, stream: String } -> String, View;
-    StreamCreate { cluster: ClusterId, config: StreamConfig } -> (), Manage;
+    StreamCreate { cluster: ClusterId, config: StreamConfig } -> (), Streams;
     /// Changes what the form shows and keeps every other setting.
-    StreamUpdate { cluster: ClusterId, config: StreamConfig } -> (), Manage;
-    StreamDelete { cluster: ClusterId, stream: String } -> (), Manage;
+    StreamUpdate { cluster: ClusterId, config: StreamConfig } -> (), Streams;
+    StreamDelete { cluster: ClusterId, stream: String } -> (), Delete;
     /// Answers how many messages went.
     StreamPurge {
         cluster: ClusterId,
@@ -237,7 +237,7 @@ crate::op::ops! {
         before: Option<u64>,
         /// All but this many. Not together with `before`.
         keep: Option<u64>,
-    } -> u64, Manage;
+    } -> u64, Delete;
 
     /// Reads without a consumer, so that nothing is acknowledged or moved on.
     MessageList {
@@ -251,24 +251,24 @@ crate::op::ops! {
         limit: u32,
         /// Stop after looking at this many.
         scan_limit: u32,
-    } -> MessagePage, View;
-    MessageGet { cluster: ClusterId, stream: String, seq: u64 } -> StoredMessage, View;
-    MessageDelete { cluster: ClusterId, stream: String, seq: u64, erase: bool } -> (), Manage;
+    } -> MessagePage, Read;
+    MessageGet { cluster: ClusterId, stream: String, seq: u64 } -> StoredMessage, Read;
+    MessageDelete { cluster: ClusterId, stream: String, seq: u64, erase: bool } -> (), Delete;
     /// The whole body, for a download.
-    MessageBody { cluster: ClusterId, stream: String, seq: u64 } -> Blob, View;
+    MessageBody { cluster: ClusterId, stream: String, seq: u64 } -> Blob, Read;
 
     /// Of one stream, or of all.
     ConsumerList { cluster: ClusterId, stream: Option<String> } -> ConsumerPage, View;
     ConsumerGet { cluster: ClusterId, stream: String, consumer: String } -> Consumer, View;
     ConsumerRaw { cluster: ClusterId, stream: String, consumer: String } -> String, View;
-    ConsumerCreate { cluster: ClusterId, stream: String, config: ConsumerConfig } -> (), Manage;
-    ConsumerUpdate { cluster: ClusterId, stream: String, config: ConsumerConfig } -> (), Manage;
-    ConsumerDelete { cluster: ClusterId, stream: String, consumer: String } -> (), Manage;
+    ConsumerCreate { cluster: ClusterId, stream: String, config: ConsumerConfig } -> (), Consumers;
+    ConsumerUpdate { cluster: ClusterId, stream: String, config: ConsumerConfig } -> (), Consumers;
+    ConsumerDelete { cluster: ClusterId, stream: String, consumer: String } -> (), Consumers;
     /// `until: None` goes on.
     ConsumerPause {
         cluster: ClusterId,
         stream: String,
         consumer: String,
         until: Option<Time>,
-    } -> (), Manage;
+    } -> (), Consumers;
 }

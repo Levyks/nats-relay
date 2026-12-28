@@ -3,6 +3,7 @@
 pub(crate) mod access;
 pub(crate) mod clusters;
 pub(crate) mod decode;
+pub(crate) mod groups;
 pub(crate) mod jetstream;
 pub(crate) mod kv;
 pub(crate) mod messages;

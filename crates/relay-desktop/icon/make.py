@@ -27,12 +27,9 @@ GRID = {
     64: bars(10, 8, 4, [(28, 36), (20, 44), (12, 52), (24, 40), (16, 48), (28, 36)]),
 }
 
-# A window has one icon, which the system shrinks: the one of 16 pixels, four times larger.
-WINDOW = [tuple(4 * v for v in bar) for bar in GRID[16]]
 
-
-def draw(size, grid=None):
-    grid = grid or GRID.get(size)
+def draw(size):
+    grid = GRID.get(size)
     unit = size * FINE / 34
     image = Image.new("RGBA", (size * FINE,) * 2, (0x67, 0x4A, 0xCD, 0))
     pen = ImageDraw.Draw(image)
@@ -61,7 +58,7 @@ def main():
         head += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(png), at)
         at += len(png)
     (HERE / "relay.ico").write_bytes(head + b"".join(pictures))
-    (HERE / "window.rgba").write_bytes(draw(64, WINDOW).tobytes())
+    (HERE / "window.rgba").write_bytes(draw(64).tobytes())
 
 
 main()

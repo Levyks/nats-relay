@@ -6,7 +6,7 @@ use crate::payload::{payload_view, to_lab};
 use crate::{Page, Relay, Route, StreamTab};
 use relay_api::jetstream::*;
 use relay_api::messages::{Payload, Reading};
-use relay_api::{ClusterId, Level};
+use relay_api::{ClusterId, Right};
 use sagui::prelude::*;
 use sagui_icons as icons;
 use std::time::Duration;
@@ -654,7 +654,7 @@ fn shown(
             .busy(move || download.busy())
             .on_click(move || download.run(seq)),
         show(
-            move || relay.may(cluster, Level::Manage),
+            move || relay.may(cluster, Right::Delete),
             button(t.delete).danger().on_click(move || {
                 doomed.set(seq);
                 deleting.set(true);

@@ -226,9 +226,9 @@ crate::op::ops! {
     } -> Payload, View;
 
     /// The calls recorded since the caller began to, newest first.
-    CallList { cluster: ClusterId, search: String, limit: u32 } -> Vec<Call>, View;
-    CallFrames { cluster: ClusterId, id: String } -> Vec<Frame>, View;
+    CallList { cluster: ClusterId, search: String, limit: u32 } -> Vec<Call>, Read;
+    CallFrames { cluster: ClusterId, id: String } -> Vec<Frame>, Read;
     /// Puts a call together from captured frames and answers its id.
-    CallImport { cluster: ClusterId, frames: Vec<CapturedFrame> } -> String, View;
-    CallsClear { cluster: ClusterId } -> (), View;
+    CallImport { cluster: ClusterId, frames: Vec<CapturedFrame> } -> String, Read;
+    CallsClear { cluster: ClusterId } -> (), Read;
 }

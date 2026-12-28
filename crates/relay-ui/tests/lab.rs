@@ -89,20 +89,34 @@ fn on_production_nothing_leaves_before_one_says_yes() {
 }
 
 #[test]
-fn what_takes_the_right_to_manage_is_said_beforehand() {
-    let fake = answered().on::<ClusterList>(|_| {
-        let mut only_publishes = cluster(1, "prod");
-        only_publishes.level = relay_api::Level::Publish;
-        Ok(vec![only_publishes])
-    });
-    let (_, mut ui) = open(&fake, route(), 420);
-    ui.input("Subject").fill("$KV.FLAGS.theme");
-    ui.button("Publish").expect_enabled();
-    ui.input("Subject").fill("$JS.API.STREAM.PURGE.X");
-    ui.button("Publish").expect_disabled();
-    ui.button("Send request").expect_disabled();
-    ui.by_role(sagui::headless::Role::Status)
-        .name("A subject that begins with $ (other than a key of a bucket) or a Nats-Rollup header can change what NATS keeps. Sending this takes the right to manage the cluster.")
-        .expect_count(1);
-    ui.expect_no_overflow();
+fn what_takes_more_than_publishing_is_said_beforehand() {
+    use relay_api::{Right, Rights};
+    let more = "A key of a bucket takes the permission to write keys, a Nats-Rollup header the one to delete data, and other subjects that begin with $ take all permissions in NATS. You do not have what this needs.";
+    let sends = Rights::of(&[Right::View, Right::Publish]);
+    for (rights, subject, may) in [
+        (sends, "orders.new", true),
+        (sends, "$KV.FLAGS.theme", false),
+        (Rights::WRITE, "$KV.FLAGS.theme", true),
+        (Rights::WRITE, "$JS.API.STREAM.PURGE.X", false),
+        (Rights::MANAGE, "$JS.API.STREAM.PURGE.X", true),
+    ] {
+        let fake = answered().on::<ClusterList>(move |_| {
+            let mut limited = cluster(1, "prod");
+            limited.rights = rights;
+            Ok(vec![limited])
+        });
+        let (_, mut ui) = open(&fake, route(), 420);
+        ui.input("Subject").fill(subject);
+        for name in ["Publish", "Send request"] {
+            if may {
+                ui.button(name).expect_enabled();
+            } else {
+                ui.button(name).expect_disabled();
+            }
+        }
+        ui.by_role(sagui::headless::Role::Status)
+            .name(more)
+            .expect_count(usize::from(!may));
+        ui.expect_no_overflow();
+    }
 }

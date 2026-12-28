@@ -39,7 +39,7 @@ fn over(created_ms: i64, seen_ms: i64, now: i64) -> bool {
 impl Backend {
     /// Checks a name and a password and makes a session: the token for the cookie.
     /// The answer to a wrong name and to a wrong password is the same, and takes as
-    /// long.
+    /// long, but for users of LDAP, where it takes as long as the directory does.
     pub async fn sign_in(&self, name: &str, password: &str) -> Result<String> {
         let wrong = || ApiError::Forbidden(Code::WrongPassword.say());
         let name = name.trim().to_owned();
@@ -47,8 +47,21 @@ impl Backend {
             .store
             .run(move |db| users().filter(|u| u.name == name).optional(db))
             .await?;
-        let hash = user.as_ref().map(|u| u.password.clone());
-        let right = self.verify_password(password.to_owned(), hash).await?;
+        let right = match &user {
+            // A directory says yes to an empty password without checking anything.
+            Some(user) if user.ldap && !user.disabled && !password.is_empty() => match &self.ldap {
+                Some(ldap) => ldap.check(&user.name, password).await?,
+                None => {
+                    tracing::warn!(name = %user.name, "signs in with LDAP, which is not set up");
+                    false
+                }
+            },
+            _ => {
+                let hash = user.as_ref().map(|u| u.password.clone());
+                let hash = hash.filter(|hash| !hash.is_empty());
+                self.verify_password(password.to_owned(), hash).await?
+            }
+        };
         match user {
             Some(user) if right && !user.disabled => self.new_session(UserId(user.id)).await,
             _ => Err(wrong()),
@@ -223,6 +236,7 @@ mod tests {
         let backend = Backend::open(Config {
             data_dir,
             key: Some([1; 32]),
+            ldap: None,
         })
         .await
         .unwrap();
@@ -324,6 +338,7 @@ mod tests {
         let backend = Backend::open(Config {
             data_dir: dir.path().to_owned(),
             key: None,
+            ldap: None,
         })
         .await
         .unwrap();

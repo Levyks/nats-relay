@@ -12,6 +12,7 @@ pub enum Route {
     ClusterSettings(Option<ClusterId>),
     Cluster(ClusterId, Page),
     Users,
+    Groups,
     Audit,
     Settings,
     NotFound(String),
@@ -112,6 +113,7 @@ impl RoutePath for Route {
                 return path(&["clusters", &id.0.to_string(), "settings"]);
             }
             Self::Users => return path(&["users"]),
+            Self::Groups => return path(&["groups"]),
             Self::Audit => return path(&["audit"]),
             Self::Settings => return path(&["settings"]),
             Self::NotFound(path) => return path.clone(),
@@ -163,6 +165,7 @@ impl RoutePath for Route {
                 Self::ClusterSettings(Some(ClusterId(id.parse().ok()?)))
             }
             ["users"] => Self::Users,
+            ["groups"] => Self::Groups,
             ["audit"] => Self::Audit,
             ["settings"] => Self::Settings,
             ["c", id, ref rest @ ..] => {
@@ -253,6 +256,7 @@ mod tests {
             Route::ClusterSettings(None),
             Route::ClusterSettings(Some(id)),
             Route::Users,
+            Route::Groups,
             Route::Audit,
             Route::Settings,
         ];

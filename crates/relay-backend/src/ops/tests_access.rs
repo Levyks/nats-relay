@@ -5,13 +5,14 @@ use crate::{Backend, Config};
 use queria_sqlite::prelude::*;
 use relay_api::access::*;
 use relay_api::clusters::*;
-use relay_api::{ApiError, Caller, ClusterId, Level, Listen, LiveEvent, Op};
+use relay_api::{ApiError, Caller, ClusterId, Listen, LiveEvent, Op, Right, Rights};
 
 async fn backend() -> (Backend, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let backend = Backend::open(Config {
         data_dir: dir.path().to_owned(),
         key: Some([1; 32]),
+        ldap: None,
     })
     .await
     .unwrap();
@@ -32,6 +33,7 @@ async fn add_user(backend: &Backend, name: &str, admin: bool) -> UserId {
         admin,
         can_add_clusters: false,
         disabled: false,
+        ldap: false,
     };
     ask(backend, &Caller::Local, op).await.unwrap().id
 }
@@ -44,6 +46,7 @@ fn change_user(id: UserId, name: &str, admin: bool, disabled: bool) -> UserSave 
         admin,
         can_add_clusters: false,
         disabled,
+        ldap: false,
     }
 }
 
@@ -127,6 +130,7 @@ async fn a_name_is_taken_once_whatever_its_case() {
         admin: false,
         can_add_clusters: false,
         disabled: false,
+        ldap: false,
     };
     assert!(matches!(
         ask(&backend, &Caller::Local, again).await,
@@ -220,31 +224,32 @@ async fn whoever_adds_a_cluster_manages_it_and_shares_it() {
         admin: false,
         can_add_clusters: true,
         disabled: false,
+        ldap: false,
     };
     let maker = Caller::User(ask(&backend, &Caller::Local, op).await.unwrap().id);
     let ann = add_user(&backend, "ann", false).await;
     let cluster = ask(&backend, &maker, ClusterAdd { config: config() })
         .await
         .unwrap();
-    let set = GrantSet {
+    let set = AccessSet {
         cluster,
-        user: ann,
-        level: Some(Level::View),
+        holder: Holder::User(ann),
+        rights: Some(Rights::LOOK),
     };
     ask(&backend, &maker, set).await.unwrap();
-    let granted = ask(&backend, &maker, GrantList { cluster }).await.unwrap();
+    let granted = ask(&backend, &maker, AccessList { cluster }).await.unwrap();
     assert_eq!(granted.len(), 2);
     let ann = Caller::User(ann);
     let seen = ask(&backend, &ann, ClusterList {}).await.unwrap();
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].level, Level::View);
+    assert_eq!(seen[0].rights, Rights::LOOK);
     // Looking does not give the settings, nor who else may look.
     assert!(
         ask(&backend, &ann, ClusterConfigGet { cluster })
             .await
             .is_err()
     );
-    assert!(ask(&backend, &ann, UserNames { cluster }).await.is_err());
+    assert!(ask(&backend, &ann, AccessNames { cluster }).await.is_err());
 }
 
 #[tokio::test]
@@ -258,7 +263,7 @@ async fn no_answer_and_no_row_holds_a_secret() {
         ("ClusterList", "{}".to_owned()),
         ("ClusterGet", format!("{{\"cluster\":{}}}", cluster.0)),
         ("ClusterConfigGet", format!("{{\"cluster\":{}}}", cluster.0)),
-        ("GrantList", format!("{{\"cluster\":{}}}", cluster.0)),
+        ("AccessList", format!("{{\"cluster\":{}}}", cluster.0)),
         ("UserList", "{}".to_owned()),
         ("WhoAmI", "{}".to_owned()),
         ("AuditPage", "{\"before\":null,\"limit\":100}".to_owned()),
@@ -407,5 +412,250 @@ async fn changing_or_forgetting_ends_who_listens() {
             ),
             "{end:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn groups_give_rights_until_they_are_gone() {
+    let (backend, _dir) = backend().await;
+    let cluster = add(&backend).await;
+    let ann = add_user(&backend, "ann", false).await;
+    let bob = add_user(&backend, "bob", false).await;
+    let local = Caller::Local;
+    let save = |id, name: &str, members: Vec<UserId>| GroupSave {
+        id,
+        name: name.into(),
+        members,
+    };
+    // Twice the same one, and one who is not there.
+    let members = vec![ann, ann, UserId(99)];
+    let group = ask(&backend, &local, save(None, "Readers", members)).await;
+    let group = group.unwrap();
+    assert_eq!(group.members, [ann]);
+    let again = ask(&backend, &local, save(None, "readers", Vec::new())).await;
+    assert!(matches!(again, Err(ApiError::Conflict(_))));
+
+    let give = |holder, rights| AccessSet {
+        cluster,
+        holder,
+        rights,
+    };
+    let readers = Holder::Group(group.id);
+    ask(&backend, &local, give(readers, Some(Rights::READ)))
+        .await
+        .unwrap();
+    // Only what goes with seeing the cluster at all is added.
+    let keys = Rights::of(&[Right::Keys]);
+    ask(&backend, &local, give(Holder::User(bob), Some(keys)))
+        .await
+        .unwrap();
+    let list = ask(&backend, &local, AccessList { cluster }).await.unwrap();
+    let said: Vec<_> = list
+        .iter()
+        .map(|a| (a.name.as_str(), a.rights.text()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Readers", "view read".to_owned()),
+            ("bob", "view keys".to_owned())
+        ]
+    );
+    let sees = async |id| {
+        let seen = ask(&backend, &Caller::User(id), ClusterList {}).await;
+        seen.unwrap().first().map(|c| c.rights.text())
+    };
+    assert_eq!(sees(ann).await.unwrap(), "view read");
+
+    // Another one inside, the first one out, by the same name in another case.
+    let changed = save(Some(group.id), "READERS", vec![bob]);
+    ask(&backend, &local, changed).await.unwrap();
+    assert_eq!(sees(ann).await, None);
+    assert_eq!(sees(bob).await.unwrap(), "view read keys");
+    ask(&backend, &local, GroupDelete { id: group.id })
+        .await
+        .unwrap();
+    assert_eq!(sees(bob).await.unwrap(), "view keys");
+    ask(&backend, &local, give(Holder::User(bob), None))
+        .await
+        .unwrap();
+    assert_eq!(sees(bob).await, None);
+    // Only an administrator makes groups, and only an owner gives access.
+    let bob = Caller::User(bob);
+    assert!(ask(&backend, &bob, GroupList {}).await.is_err());
+    assert!(ask(&backend, &bob, give(readers, None)).await.is_err());
+}
+
+/// Knows one password for everybody but Eve, about whom it cannot say anything.
+struct Directory;
+
+impl crate::PasswordCheck for Directory {
+    fn check<'a>(
+        &'a self,
+        name: &'a str,
+        password: &'a str,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<bool, ApiError>> + Send + 'a>> {
+        Box::pin(async move {
+            assert!(!password.is_empty() && name != "bob", "never asked");
+            match name {
+                "eve" => Err(ApiError::Offline("gone".into())),
+                _ => Ok(password == "from the directory"),
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn ldap_checks_the_password_of_those_who_are_marked_and_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = async |ldap: Option<Box<dyn crate::PasswordCheck>>| {
+        Backend::open(Config {
+            data_dir: dir.path().to_owned(),
+            key: Some([1; 32]),
+            ldap,
+        })
+        .await
+        .unwrap()
+    };
+    let backend = open(Some(Box::new(Directory))).await;
+    let local = Caller::Local;
+    let save = |id, name: &str, password: Option<&str>, ldap| UserSave {
+        id,
+        name: name.into(),
+        password: password.map(Into::into),
+        admin: false,
+        can_add_clusters: false,
+        disabled: false,
+        ldap,
+    };
+    let ann = ask(&backend, &local, save(None, "ann", None, true)).await;
+    let ann = ann.unwrap();
+    ask(&backend, &local, save(None, "eve", None, true))
+        .await
+        .unwrap();
+    ask(
+        &backend,
+        &local,
+        save(None, "bob", Some("bob's own one"), false),
+    )
+    .await
+    .unwrap();
+    let token = backend.sign_in("ANN", "from the directory").await.unwrap();
+    assert!(backend.sign_in("bob", "bob's own one").await.is_ok());
+    for (name, password) in [
+        ("ann", ""),
+        ("ann", "wrong"),
+        ("bob", "from the directory"),
+        // Nobody is made by signing in.
+        ("carl", "from the directory"),
+    ] {
+        let said = backend.sign_in(name, password).await.unwrap_err();
+        assert_eq!(
+            said,
+            ApiError::Forbidden(relay_api::Code::WrongPassword.say())
+        );
+    }
+    assert!(matches!(
+        backend.sign_in("eve", "from the directory").await,
+        Err(ApiError::Offline(_))
+    ));
+    let users = ask(&backend, &local, UserList {}).await.unwrap();
+    assert_eq!(users.len(), 3);
+    let who = Caller::User(ann.id);
+    let change = ChangePassword {
+        current: "from the directory".into(),
+        new: "long enough".into(),
+    };
+    assert!(ask(&backend, &who, change).await.is_err());
+
+    // Saved again they stay signed in; with a password of their own they do not.
+    ask(&backend, &local, save(Some(ann.id), "ann", None, true))
+        .await
+        .unwrap();
+    assert_eq!(backend.session(&token).await.unwrap(), who);
+    let without = save(Some(ann.id), "ann", None, false);
+    assert!(ask(&backend, &local, without).await.is_err());
+    let own = save(Some(ann.id), "ann", Some("ann's own one"), false);
+    ask(&backend, &local, own).await.unwrap();
+    assert_eq!(backend.session(&token).await.unwrap(), Caller::Nobody);
+    assert!(backend.sign_in("ann", "ann's own one").await.is_ok());
+    assert!(backend.sign_in("ann", "from the directory").await.is_err());
+
+    // A server without LDAP lets those in who have a password here, and nobody else.
+    drop(backend);
+    let backend = open(None).await;
+    assert!(backend.sign_in("ann", "ann's own one").await.is_ok());
+    let said = backend.sign_in("eve", "from the directory").await;
+    assert!(matches!(said, Err(ApiError::Forbidden(_))));
+    let more = save(None, "dan", None, true);
+    assert!(ask(&backend, &local, more).await.is_err());
+}
+
+#[tokio::test]
+async fn what_reaches_a_subject_takes_the_rights_for_that_subject() {
+    use relay_api::jetstream::{ConsumerConfig, ConsumerCreate};
+    use relay_api::messages::{Draft, Publish};
+    let (backend, _dir) = backend().await;
+    // Nothing listens there: what gets past the rights cannot connect.
+    let mut nowhere = config();
+    nowhere.urls = vec!["nats://127.0.0.1:1".into()];
+    let add = ClusterAdd { config: nowhere };
+    let cluster = ask(&backend, &Caller::Local, add).await.unwrap();
+    let ann = add_user(&backend, "ann", false).await;
+    let refused = async |rights: &[Right], subject: &str, push: bool| {
+        let set = AccessSet {
+            cluster,
+            holder: Holder::User(ann),
+            rights: Some(Rights::of(rights)),
+        };
+        ask(&backend, &Caller::Local, set).await.unwrap();
+        let ann = Caller::User(ann);
+        let error = if push {
+            let config = ConsumerConfig {
+                name: "c".into(),
+                push_to: Some(subject.into()),
+                ..ConsumerConfig::default()
+            };
+            let stream = "S".into();
+            let op = ConsumerCreate {
+                cluster,
+                stream,
+                config,
+            };
+            ask(&backend, &ann, op).await.unwrap_err()
+        } else {
+            let draft = Draft {
+                subject: subject.into(),
+                ..Draft::default()
+            };
+            let op = Publish {
+                cluster,
+                draft,
+                confirm: false,
+            };
+            ask(&backend, &ann, op).await.unwrap_err()
+        };
+        matches!(error, ApiError::Forbidden(_))
+    };
+    use Right::{Consumers, Delete, Keys, Publish as Send, Read, Streams};
+    let all = [Read, Send, Keys, Consumers, Streams, Delete];
+    for (rights, subject, push, no) in [
+        (&[Send][..], "orders.new", false, false),
+        (&[Keys], "orders.new", false, true),
+        (&[Send], "$KV.flags.beta", false, true),
+        (&[Send, Keys], "$KV.flags.beta", false, false),
+        (
+            &[Send, Keys, Streams],
+            "$JS.API.STREAM.PURGE.S",
+            false,
+            true,
+        ),
+        (&all, "$JS.API.STREAM.PURGE.S", false, false),
+        (&[Consumers], "deliver.here", true, true),
+        (&[Consumers, Send], "deliver.here", true, false),
+        (&[Consumers, Send], "$KV.flags.beta", true, true),
+    ] {
+        let said = refused(rights, subject, push).await;
+        assert_eq!(said, no, "{rights:?} {subject} {push}");
     }
 }

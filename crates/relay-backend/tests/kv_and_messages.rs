@@ -89,6 +89,7 @@ async fn relay(server: &Server) -> Relay {
     let backend = Backend::open(Config {
         data_dir: data.path().to_owned(),
         key: Some([1; 32]),
+        ldap: None,
     })
     .await
     .unwrap();
@@ -861,6 +862,7 @@ async fn a_denied_subscription_ends_the_watch_and_names_the_subject() {
     let backend = Backend::open(Config {
         data_dir: data.path().to_owned(),
         key: Some([1; 32]),
+        ldap: None,
     })
     .await
     .unwrap();

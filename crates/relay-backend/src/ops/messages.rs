@@ -19,7 +19,7 @@ use queria_sqlite::prelude::*;
 use relay_api::Code;
 use relay_api::live::LiveMessage;
 use relay_api::messages::*;
-use relay_api::{ApiError, Blob, Caller, ClusterId, Gate, Handle, LiveEvent, Needs, Time, UserId};
+use relay_api::{ApiError, Blob, Caller, ClusterId, Handle, LiveEvent, Time, UserId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -108,9 +108,8 @@ struct Outgoing {
 impl Backend {
     async fn outgoing(&self, who: &Caller, cluster: ClusterId, draft: &Draft) -> Result<Outgoing> {
         check_subject(&draft.subject, false)?;
-        if needs_manage(&draft.subject, &draft.headers) {
-            self.allow(who, Needs::Manage, Some(cluster)).await?;
-        }
+        self.allow_all(who, takes(&draft.subject, &draft.headers), cluster)
+            .await?;
         let headers = headers_map(&draft.headers)?;
         let body = encode_draft(self, cluster, draft).await?;
         let nats = self.nats(cluster).await?;
@@ -629,8 +628,9 @@ pub(crate) async fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{Cluster, Grant, User};
+    use crate::schema::{Cluster, ClusterAccessRow, User};
     use crate::tests::backend;
+    use relay_api::Rights;
 
     fn message(length: usize) -> async_nats::Message {
         let payload = Bytes::from(vec![b'x'; length]);
@@ -803,10 +803,11 @@ mod tests {
                         created_ms: 0
                     })
                     .run(db)?;
-                    insert!(Grant {
-                        user_id: 2,
+                    insert!(ClusterAccessRow {
                         cluster_id: id,
-                        level: "publish"
+                        user_id: Some(2),
+                        group_id: None,
+                        rights: Rights::WRITE.text()
                     })
                     .run(db)?;
                 }

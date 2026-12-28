@@ -11,7 +11,7 @@ pub(crate) use common::{
 use crate::parts::{CARD_END, page, panel, title_row, trail, under_tabs};
 use crate::{Page, Relay, Route, StreamTab};
 use relay_api::jetstream::*;
-use relay_api::{ClusterId, Level};
+use relay_api::{ClusterId, Right};
 use sagui::prelude::detail as fact;
 use sagui::prelude::*;
 use sagui_icons as icons;
@@ -135,7 +135,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
     let title = move || col![text(t.title).title(), text(t.subtitle).muted().wrap(),].gap(4);
     let create = move || {
         show(
-            move || relay.may(cluster, Level::Manage),
+            move || relay.may(cluster, Right::Streams),
             button(t.create)
                 .primary()
                 .icon(icons::PLUS)
@@ -303,11 +303,14 @@ fn one(
     let controls = move || {
         let name = messages_name.clone();
         wrap_panel((
-            button(t.messages)
-                .icon(icons::MESSAGES_SQUARE)
-                .on_click(move || relay.open(cluster, Page::Messages(name.clone(), None))),
             show(
-                move || relay.may(cluster, Level::Manage),
+                move || relay.may(cluster, Right::Read),
+                button(t.messages)
+                    .icon(icons::MESSAGES_SQUARE)
+                    .on_click(move || relay.open(cluster, Page::Messages(name.clone(), None))),
+            ),
+            show(
+                move || relay.may(cluster, Right::Delete),
                 wrap_panel((
                     button(t.purge).on_click(move || purging.set(true)),
                     button(t.delete)
@@ -501,7 +504,7 @@ fn configuration(
     under_tabs(
         col![
             show(
-                move || relay.may(cluster, Level::Manage),
+                move || relay.may(cluster, Right::Streams),
                 row![
                     button(t.edit)
                         .icon(icons::PENCIL)

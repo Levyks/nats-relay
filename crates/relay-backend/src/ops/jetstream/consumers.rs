@@ -8,7 +8,8 @@ use crate::{Backend, Result};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use relay_api::Code;
 use relay_api::jetstream::*;
-use relay_api::{ApiError, Caller, Handle};
+use relay_api::messages::takes;
+use relay_api::{ApiError, Caller, ClusterId, Handle, Right, Rights};
 use serde_json::{Value, json};
 
 /// How many streams are asked for their consumers at once.
@@ -126,9 +127,27 @@ impl Handle<ConsumerRaw> for Backend {
     }
 }
 
+impl Backend {
+    /// A push consumer has NATS publish what is stored on a subject of its choice, so it
+    /// takes the same rights as publishing there.
+    async fn may_push(
+        &self,
+        who: &Caller,
+        cluster: ClusterId,
+        config: &ConsumerConfig,
+    ) -> Result<()> {
+        let Some(subject) = config.push_to.as_deref().filter(|s| !s.is_empty()) else {
+            return Ok(());
+        };
+        let rights = takes(subject, &[]).and(Rights::of(&[Right::Publish]));
+        self.allow_all(who, rights, cluster).await
+    }
+}
+
 impl Handle<ConsumerCreate> for Backend {
-    async fn handle(&self, _: &Caller, op: ConsumerCreate) -> Result<()> {
+    async fn handle(&self, who: &Caller, op: ConsumerCreate) -> Result<()> {
         check(&op.config)?;
+        self.may_push(who, op.cluster, &op.config).await?;
         let stream = api::name("stream", &op.stream)?;
         let nats = self.js(op.cluster).await?;
         let raw = config::new_consumer(&op.config)?;
@@ -150,8 +169,9 @@ impl Handle<ConsumerCreate> for Backend {
 }
 
 impl Handle<ConsumerUpdate> for Backend {
-    async fn handle(&self, _: &Caller, op: ConsumerUpdate) -> Result<()> {
+    async fn handle(&self, who: &Caller, op: ConsumerUpdate) -> Result<()> {
         check(&op.config)?;
+        self.may_push(who, op.cluster, &op.config).await?;
         let nats = self.js(op.cluster).await?;
         let mut current = info(&nats, &op.stream, &op.config.name).await?;
         let raw = config::changed_consumer(current["config"].take(), &op.config)?;

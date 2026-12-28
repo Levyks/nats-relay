@@ -5,7 +5,7 @@ use super::real::{Server, ports};
 use super::{ask_as, backend, until, user};
 use relay_api::clusters::{Auth, ClusterConfig, Secret};
 use relay_api::monitor::*;
-use relay_api::{ApiError, Caller, ClusterId, Level, Listen, Op};
+use relay_api::{ApiError, Caller, ClusterId, Listen, Op, Rights};
 use relay_backend::{Backend, Listener};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -147,8 +147,8 @@ async fn a_viewer_learns_nothing_of_another_account() {
             ..ClusterConfig::default()
         };
         let (backend, cluster, _data) = backend(config).await;
-        let viewer = user(&backend, 1, Level::View).await;
-        let manager = user(&backend, 2, Level::Manage).await;
+        let viewer = user(&backend, 1, Rights::READ).await;
+        let manager = user(&backend, 2, Rights::ALL).await;
 
         let events = Listen::Events { cluster };
         let mut seen_live = backend.listen(&viewer, events.clone()).await.unwrap();
@@ -297,7 +297,7 @@ async fn a_viewer_of_a_server_without_accounts_sees_its_connections() {
         ..ClusterConfig::default()
     };
     let (backend, cluster, _data) = backend(config).await;
-    let viewer = user(&backend, 1, Level::View).await;
+    let viewer = user(&backend, 1, Rights::READ).await;
     let question = list(cluster, "billing", false, ConnectionOrder::Name);
     let page = ask_as(&backend, &viewer, question).await.unwrap().value;
     assert_eq!(page.total, 1, "{page:?}");

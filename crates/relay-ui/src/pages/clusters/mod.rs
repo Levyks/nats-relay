@@ -1,10 +1,11 @@
 //! All clusters, and the settings of one.
 
+mod access;
 mod settings;
 
 use crate::{Page, Relay, Route, parts};
 use relay_api::clusters::{Cluster, ClusterList, Link};
-use relay_api::{ClusterId, Level};
+use relay_api::{ClusterId, Right, Rights};
 use sagui::prelude::*;
 use sagui_icons as icons;
 use std::time::Duration;
@@ -91,15 +92,6 @@ fn empty(relay: Relay) -> impl View {
     )
 }
 
-fn level_name(level: Level) -> sagui_i18n::Text {
-    let t = translations();
-    match level {
-        Level::View => t.level_view,
-        Level::Publish => t.level_publish,
-        Level::Manage => t.level_manage,
-    }
-}
-
 fn state_of(link: &Link) -> AnyView {
     let t = translations();
     let (dot, said) = match link {
@@ -138,13 +130,13 @@ fn card_of(relay: Relay, all: RwSignal<Option<Vec<Cluster>>>, id: ClusterId) -> 
         move || {
             cluster.with(|c| {
                 // What a user may do is only of interest where there are users.
-                let level = |c: &Cluster| relay.transport_signs_in().then_some(c.level);
-                c.as_ref().map(|c| (c.production, c.read_only, level(c)))
+                let rights = |c: &Cluster| relay.transport_signs_in().then_some(c.rights);
+                c.as_ref().map(|c| (c.production, c.read_only, rights(c)))
             })
         },
-        |shown: &Option<(bool, bool, Option<Level>)>| {
+        |shown: &Option<(bool, bool, Option<Rights>)>| {
             let t = translations();
-            let (production, read_only, level) = shown.unwrap_or_default();
+            let (production, read_only, rights) = shown.unwrap_or_default();
             let mut badges = Vec::new();
             if production {
                 badges.push(badge(t.production).warning().boxed());
@@ -152,8 +144,8 @@ fn card_of(relay: Relay, all: RwSignal<Option<Vec<Cluster>>>, id: ClusterId) -> 
             if read_only {
                 badges.push(badge(t.read_only).boxed());
             }
-            if let Some(level) = level {
-                badges.push(badge(level_name(level)).boxed());
+            if let Some(rights) = rights {
+                badges.push(badge(access::role(rights)).boxed());
             }
             wrap_panel(badges).gap(8).boxed()
         },
@@ -168,7 +160,7 @@ fn card_of(relay: Relay, all: RwSignal<Option<Vec<Cluster>>>, id: ClusterId) -> 
     let actions = row![
         button(t.open).on_click(move || relay.open(id, Page::Overview)),
         show(
-            get(|c| c.level == Level::Manage),
+            get(|c| c.rights.has(Right::Configure)),
             button(t.settings)
                 .quiet()
                 .on_click(move || relay.router.go(Route::ClusterSettings(Some(id)))),

@@ -17,12 +17,14 @@ mod sessions;
 mod store;
 mod vault;
 
+pub use hub::tls;
 pub use live::{Listener, Tap};
 pub use store::Store;
 
 use hub::Hub;
-use relay_api::{ApiError, Caller, Listen, Needs};
+use relay_api::{ApiError, Caller, Listen};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use vault::Vault;
 
@@ -34,6 +36,20 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// 32 bytes that encrypt the secrets of clusters.
     pub key: Option<[u8; 32]>,
+    /// Checks the passwords of the users who sign in with LDAP.
+    pub ldap: Option<Box<dyn PasswordCheck>>,
+}
+
+/// Somebody else who knows passwords. Who the users are and what they may do stays
+/// Relay's affair.
+pub trait PasswordCheck: Send + Sync {
+    /// Whether this is the password of the user of this name, or an error when that
+    /// cannot be told now.
+    fn check<'a>(
+        &'a self,
+        name: &'a str,
+        password: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>>;
 }
 
 /// A copy refers to the same backend.
@@ -51,6 +67,7 @@ pub struct Inner {
     pub(crate) failures: audit::Failures,
     /// Bounds the password hashes at work.
     pub(crate) hashing: Arc<tokio::sync::Semaphore>,
+    ldap: Option<Box<dyn PasswordCheck>>,
     #[cfg(feature = "testing")]
     idle: std::sync::atomic::AtomicBool,
 }
@@ -85,6 +102,7 @@ impl Backend {
             watches: Default::default(),
             failures: Default::default(),
             hashing: Arc::new(tokio::sync::Semaphore::new(password::AT_ONCE)),
+            ldap: config.ldap,
             #[cfg(feature = "testing")]
             idle: Default::default(),
         })))
@@ -106,7 +124,7 @@ impl Backend {
     /// Starts to listen. It ends when the [`Listener`] is dropped.
     pub async fn listen(&self, who: &Caller, what: Listen) -> Result<Listener> {
         use relay_api::Gate as _;
-        self.allow(who, Listen::NEEDS, Some(what.cluster())).await?;
+        self.allow(who, what.needs(), Some(what.cluster())).await?;
         live::start(self, who, what).await
     }
 
@@ -121,7 +139,7 @@ impl Backend {
     /// to time while somebody listens, for rights can be taken away.
     pub async fn may_listen(&self, who: &Caller, what: &Listen) -> bool {
         use relay_api::Gate as _;
-        self.allow(who, Needs::View, Some(what.cluster()))
+        self.allow(who, what.needs(), Some(what.cluster()))
             .await
             .is_ok()
     }
@@ -149,7 +167,13 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().to_owned();
         let key = Some([1; 32]);
-        let backend = Backend::open(Config { data_dir, key }).await.unwrap();
+        let backend = Backend::open(Config {
+            data_dir,
+            key,
+            ldap: None,
+        })
+        .await
+        .unwrap();
         (backend, dir)
     }
 }

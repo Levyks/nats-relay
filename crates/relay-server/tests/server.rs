@@ -5,12 +5,12 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use futures_util::{SinkExt as _, StreamExt as _};
 use relay_api::access::{
-    AuditEntry, AuditPage, GrantSet, Language, Preferences, PreferencesGet, PreferencesSet,
-    ThemeChoice, UserSave,
+    AccessSet, AuditEntry, AuditPage, Holder, Language, Preferences, PreferencesGet,
+    PreferencesSet, ThemeChoice, UserSave,
 };
 use relay_api::clusters::{Auth, ClusterAdd, ClusterConfig};
 use relay_api::live::{SocketAsk, SocketEvent};
-use relay_api::{ApiError, Caller, ClusterId, Level, Listen, LiveEvent, Op, UserId};
+use relay_api::{ApiError, Caller, ClusterId, Listen, LiveEvent, Op, Rights, UserId};
 use relay_backend::{Backend, Config};
 use relay_server::{Options, Server};
 use std::net::SocketAddr;
@@ -26,6 +26,7 @@ async fn server(options: Options) -> (Server, Backend, tempfile::TempDir) {
     let backend = Backend::open(Config {
         data_dir: dir.path().to_owned(),
         key: Some([1; 32]),
+        ldap: None,
     })
     .await
     .unwrap();
@@ -412,6 +413,7 @@ async fn a_live_socket_needs_a_session_and_ends_with_the_right_to_see() {
             admin: false,
             can_add_clusters: false,
             disabled: false,
+            ldap: false,
         },
     )
     .await
@@ -448,12 +450,12 @@ async fn a_live_socket_needs_a_session_and_ends_with_the_right_to_see() {
         }
     ));
 
-    let grant = |level| GrantSet {
+    let grant = |rights| AccessSet {
         cluster,
-        user: ann,
-        level,
+        holder: Holder::User(ann),
+        rights,
     };
-    ask(&backend, grant(Some(Level::View))).await;
+    ask(&backend, grant(Some(Rights::READ))).await;
     socket.send(listen(2)).await.unwrap();
     started(&mut socket, 2).await;
     // Taking the right away ends what runs.
@@ -470,7 +472,7 @@ async fn a_live_socket_needs_a_session_and_ends_with_the_right_to_see() {
         "{told:?}"
     );
 
-    ask(&backend, grant(Some(Level::View))).await;
+    ask(&backend, grant(Some(Rights::READ))).await;
     socket.send(listen(3)).await.unwrap();
     started(&mut socket, 3).await;
     // And so does the end of the session.
@@ -607,6 +609,7 @@ async fn each_user_has_preferences_of_their_own() {
             admin: false,
             can_add_clusters: false,
             disabled: false,
+            ldap: false,
         },
     )
     .await;

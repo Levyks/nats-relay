@@ -1,11 +1,11 @@
 //! Whose connections a caller may see. The system account and the monitoring
-//! addresses show every account; who does not manage the cluster sees Relay's own.
+//! addresses show every account; who does not own the cluster sees Relay's own.
 
 use super::{parse, sources};
 use crate::hub::Nats;
 use crate::{Backend, Result};
 use relay_api::Code;
-use relay_api::{ApiError, Caller, ClusterId, Level};
+use relay_api::{ApiError, Caller, ClusterId, Right, Rights};
 use sources::{Ask, Endpoint};
 use std::time::Duration;
 
@@ -35,18 +35,18 @@ impl Scope {
     }
 }
 
-/// What `level` may see, given Relay's own account. Closed where that is not known.
-pub(crate) fn narrow(level: Level, own: Option<String>) -> Result<Scope> {
+/// What somebody with these rights may see, given Relay's own account. Closed where that is not known.
+pub(crate) fn narrow(rights: Rights, own: Option<String>) -> Result<Scope> {
     match own {
-        _ if level >= Level::Manage => Ok(Scope::All),
+        _ if rights.has(Right::Configure) => Ok(Scope::All),
         Some(own) => Ok(Scope::Only(own)),
         None => Err(ApiError::Unavailable(Code::UnknownAccount.say())),
     }
 }
 
-/// Whether the caller manages the cluster. A read-only cluster does not change it.
+/// Whether the caller owns the cluster. A read-only cluster does not change it.
 pub(crate) async fn manages(backend: &Backend, who: &Caller, cluster: ClusterId) -> Result<bool> {
-    Ok(backend.level(who, cluster).await?.0 >= Level::Manage)
+    Ok(backend.rights(who, cluster).await?.0.has(Right::Configure))
 }
 
 pub(crate) async fn of(
@@ -55,11 +55,11 @@ pub(crate) async fn of(
     cluster: ClusterId,
     nats: &Nats,
 ) -> Result<Scope> {
-    let (level, _) = backend.level(who, cluster).await?;
-    if level >= Level::Manage {
+    let (rights, _) = backend.rights(who, cluster).await?;
+    if rights.has(Right::Configure) {
         return Ok(Scope::All);
     }
-    narrow(level, own_account(nats).await)
+    narrow(rights, own_account(nats).await)
 }
 
 /// The account of Relay's own connection. Subjects of others are not the same
@@ -97,16 +97,16 @@ mod tests {
     #[test]
     fn only_who_manages_sees_every_account() {
         let own = || Some("ORDERS".to_owned());
-        assert_eq!(narrow(Level::Manage, own()), Ok(Scope::All));
-        assert_eq!(narrow(Level::Manage, None), Ok(Scope::All));
-        for level in [Level::View, Level::Publish] {
-            let scope = narrow(level, own()).unwrap();
+        assert_eq!(narrow(Rights::ALL, own()), Ok(Scope::All));
+        assert_eq!(narrow(Rights::ALL, None), Ok(Scope::All));
+        for rights in [Rights::LOOK, Rights::MANAGE] {
+            let scope = narrow(rights, own()).unwrap();
             assert_eq!(scope.only(), Some("ORDERS"));
             assert!(scope.sees("ORDERS"));
             assert!(!scope.sees("BILLING") && !scope.sees("") && !scope.sees("orders"));
             // Without knowing the own account nothing is shown, and it says why.
-            let error = narrow(level, None).unwrap_err().to_string();
-            assert!(error.contains("manages this cluster"), "{error}");
+            let error = narrow(rights, None).unwrap_err().to_string();
+            assert!(error.contains("owns this cluster"), "{error}");
         }
     }
 }

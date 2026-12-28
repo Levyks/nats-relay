@@ -1,0 +1,28 @@
+<p>An LDAP directory, such as LLDAP, OpenLDAP or Active Directory, can check the passwords of your users. That is all it does: you still make the users in Relay and decide there what they can do. Relay reads nothing else from the directory and never writes to it.</p>
+
+<h2 id="set-up">1. Tell Relay about the directory</h2>
+<p>Set two environment variables. In <code>compose.yaml</code>, for LLDAP:</p>
+<pre><code>RELAY_LDAP_URL: ldaps://lldap.example.com:6360
+RELAY_LDAP_USER: uid={name},ou=people,dc=example,dc=com</code></pre>
+<p><code>RELAY_LDAP_USER</code> says what a user is called in the directory. <code>{name}</code> becomes the name that the user has in Relay. When it starts, Relay writes to its log whether the directory answers.</p>
+
+<h2 id="users">2. Mark the users</h2>
+<p>Under <b>Users</b>, add or edit a user and tick <b>Sign in with LDAP</b>. The name must be the same as in the directory. The user has no password in Relay from then on.</p>
+<p class="note">Leave at least one administrator with a password in Relay, such as <code>admin</code>. They can sign in when the directory is down.</p>
+
+<h2 id="settings">Settings</h2>
+<div class="table"><table>
+<tr><th>Variable</th><th>What it does</th></tr>
+<tr><td><code>RELAY_LDAP_URL</code></td><td><code>ldaps://host</code> or <code>ldap://host</code>, with a port if it is not the usual one</td></tr>
+<tr><td><code>RELAY_LDAP_USER</code></td><td>What a user is called there, with <code>{name}</code> in it</td></tr>
+<tr><td><code>RELAY_LDAP_STARTTLS</code></td><td><code>1</code> encrypts a connection of <code>ldap://</code></td></tr>
+<tr><td><code>RELAY_LDAP_CA_FILE</code></td><td>A file with certificates in PEM form to trust, for a directory with a private authority</td></tr>
+</table></div>
+<p>With <code>ldap://</code> and without <code>RELAY_LDAP_STARTTLS</code>, passwords travel to the directory unencrypted. Use that only for a directory on the same computer or in the same private container network.</p>
+
+<h2 id="active-directory">Active Directory</h2>
+<p>It takes a name in the form of a mail address. This has not been tried with a real one yet:</p>
+<pre><code>RELAY_LDAP_USER: {name}@example.com</code></pre>
+
+<h2 id="leaving">When somebody leaves</h2>
+<p>Relay asks the directory only when somebody signs in. A session that is open already goes on, for up to 90 days, after the account in the directory is gone. To end it at once, disable or delete the user in Relay too.</p>

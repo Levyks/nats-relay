@@ -5,8 +5,8 @@ use crate::Relay;
 use crate::parts::{CARD_END, confirm, date_time, failure, inset, kept, page, panel, title_row};
 use crate::payload::{Note, payload_view};
 use crate::words::Failed;
-use relay_api::messages::{Reply, needs_manage, *};
-use relay_api::{ApiError, ClusterId, Level};
+use relay_api::messages::{Reply, takes, *};
+use relay_api::{ApiError, ClusterId, Right};
 use sagui::prelude::*;
 use sagui_icons as icons;
 
@@ -214,18 +214,18 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
     let commands = signal(false);
     let saving = signal(false);
     let deleting = signal(false);
-    let publishes = memo(move || relay.may(cluster, Level::Publish));
+    let publishes = memo(move || relay.may(cluster, Right::Publish));
     // The same rule as the backend's: it decides, this only says it beforehand.
-    let manages = memo(move || {
+    let more = memo(move || {
         let headers = lab.headers.with(|all| {
             all.iter()
                 .map(|h| (h.name.clone(), h.value.clone()))
                 .collect::<Vec<_>>()
         });
-        lab.subject.with(|s| needs_manage(s.trim(), &headers))
+        lab.subject.with(|s| takes(s.trim(), &headers))
     });
     let may =
-        memo(move || publishes.get() && (!manages.get() || relay.may(cluster, Level::Manage)));
+        memo(move || publishes.get() && more.get().iter().all(|right| relay.may(cluster, right)));
     let empty = memo(move || lab.subject.with(|s| s.trim().is_empty()));
     let buttons = wrap_panel((
         button(translations().publish)
@@ -309,7 +309,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
             show(move || !publishes.get(), info_bar(t.cannot_send).warning()),
             show(
                 move || publishes.get() && !may.get(),
-                info_bar(t.needs_manage).warning()
+                info_bar(t.needs_more).warning()
             ),
             buttons,
         ]

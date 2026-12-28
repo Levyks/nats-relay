@@ -34,7 +34,11 @@ To add a question: one entry in `ops!` in its area of `relay-api`, one `impl Han
 
 ## Permissions
 
-`Caller` is made by the transport, never read from a request. `Needs` on each question says the right: `View` < `Publish` < `Manage` on the field `cluster`, `Configure` for what Relay itself keeps about the cluster, `Admin` for the installation. A read-only cluster refuses `Publish` and `Manage` to everybody. A cluster a user has no access to is answered as one that does not exist.
+`Caller` is made by the transport, never read from a request. `Needs` on each question says what it takes: one `Right` on the cluster in the field `cluster`, or `Admin` for the installation. A user has the rights that were given to them and to all their groups (`cluster_access`, `members`), added up in `gate.rs`. `Configure` brings all others along. What makes NATS send something, a publication or a push consumer, also takes what `messages::takes` says about its subject. A read-only cluster refuses every right that changes NATS to everybody.
+
+Passwords are checked in `sessions.rs`: by the hash in the database, or for a user with `ldap` by the `PasswordCheck` of the transport. The directory decides nothing else.
+
+A cluster a user has no access to is answered as one that does not exist.
 
 ## Connections
 
@@ -49,6 +53,6 @@ SQLite through `queria-sqlite`. The migrations are the schema; `schema.rs` is ge
 - A page is a function `fn name(relay: Relay, cluster: ClusterId, …) -> impl View` in `pages/`, with its own texts in `locales/<page>/`, loaded in that file with `sagui_i18n::load!`.
 - `Relay` is `Copy` and holds what screens share. `parts.rs` has the pieces that keep them alike, and `payload.rs` shows every message body.
 - Every count that means something links to what it counts, by a `Route`.
-- `relay.may(cluster, Level::Manage)` hides what the user could not do.
+- `relay.may(cluster, Right::Streams)` hides what the user could not do.
 - A screen that refreshes keeps selection, scrolling and typed text.
 - Tests drive a page with `testing::Fake`, which answers questions as the test says. See `tests/shell.rs`. Check each page at 1280 and 420 wide, with `expect_no_overflow` and `assert_accessible`.

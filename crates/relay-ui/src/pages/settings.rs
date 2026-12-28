@@ -4,6 +4,10 @@ use crate::{Relay, parts};
 use relay_api::access::ChangePassword;
 use sagui::prelude::*;
 
+const AUTHOR: &str = "Levy Barbosa";
+const REPOSITORY: &str = "https://github.com/Levyks/nats-relay";
+const DOCUMENTATION: &str = "https://levyks.github.io/nats-relay/";
+
 sagui_i18n::load! {
     en: "locales/settings/en.toml",
     pt_br: "locales/settings/pt-BR.toml",
@@ -11,21 +15,55 @@ sagui_i18n::load! {
 
 pub(crate) fn screen(relay: Relay) -> impl View {
     let t = translations();
-    let version = move || {
-        let version = relay.me.with(|me| me.as_ref().map(|me| me.version.clone()));
-        translations().version(version.unwrap_or_default()).get()
-    };
     let mut cards = vec![appearance(relay).boxed()];
     if relay.transport_signs_in() {
-        cards.push(password(relay).boxed());
+        // The password of a user of LDAP is not Relay's to change.
+        let own = move || {
+            relay.me.with(|me| {
+                let user = me.as_ref().and_then(|me| me.user.as_ref());
+                user.is_some_and(|user| !user.ldap)
+            })
+        };
+        cards.push(show(own, password(relay)).boxed());
     }
-    cards.push(section(move || t.about, text(version).muted()).boxed());
+    cards.push(about(relay).boxed());
     let title = text(t.title).title();
     parts::page(
         col![title, vstack(cards).gap(16).stretch()]
             .gap(20)
             .stretch()
             .centered(640.0),
+    )
+}
+
+fn about(relay: Relay) -> impl View {
+    let t = translations();
+    let version = move || {
+        let version = relay.me.with(|me| me.as_ref().map(|me| me.version.clone()));
+        translations().version(version.unwrap_or_default()).get()
+    };
+    let site = move |name: sagui_i18n::Text, url: &'static str| {
+        button(name).link().on_click(move || {
+            if let Err(error) = system::open_url(url) {
+                relay.toasts.danger(error.to_string());
+            }
+        })
+    };
+    section(
+        move || t.about,
+        col![
+            text(version).bold(),
+            text(t.about_text).muted().wrap(),
+            text(move || translations().made_by(AUTHOR).get()),
+            wrap_panel((
+                site(t.documentation, DOCUMENTATION),
+                site(t.source, REPOSITORY)
+            ))
+            .gap(16),
+            text(t.license).caption().muted().wrap(),
+        ]
+        .gap(8)
+        .stretch(),
     )
 }
 

@@ -12,7 +12,7 @@ use crate::{Page, Relay, Route};
 use relay_api::jetstream::Storage;
 use relay_api::kv::*;
 use relay_api::messages::{Payload, Reading};
-use relay_api::{ApiError, Blob, ClusterId, Level, Listen, LiveEvent};
+use relay_api::{ApiError, Blob, ClusterId, Listen, LiveEvent, Right};
 use sagui::prelude::*;
 use sagui_icons as icons;
 use std::cell::Cell;
@@ -50,7 +50,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId) -> impl View {
     };
     let create = move || {
         show(
-            move || relay.may(cluster, Level::Manage),
+            move || relay.may(cluster, Right::Streams),
             button(translations().create)
                 .icon(icons::PLUS)
                 .primary()
@@ -301,8 +301,8 @@ impl Place {
         self.bucket.get_untracked()
     }
 
-    fn may(self, level: Level) -> bool {
-        self.relay.may(self.cluster, level)
+    fn may(self, right: Right) -> bool {
+        self.relay.may(self.cluster, right)
     }
 
     /// Takes in what became of a key.
@@ -380,23 +380,23 @@ pub(crate) fn bucket(
         move || text(name.clone()).title().wrap()
     };
     let actions = move || {
-        let manage = move || place.may(Level::Manage) && config.get().is_some();
+        let may = move |right| move || place.may(right) && config.get().is_some();
         wrap_panel((
             show(
-                manage,
+                may(Right::Streams),
                 button(translations().edit_bucket)
                     .icon(icons::SETTINGS)
                     .on_click(move || place.asking.set(Some(Ask::Settings))),
             ),
             show(
-                manage,
+                may(Right::Delete),
                 button(translations().delete_bucket)
                     .icon(icons::TRASH_2)
                     .quiet()
                     .on_click(move || place.dropping.set(true)),
             ),
             show(
-                move || place.may(Level::Publish),
+                move || place.may(Right::Keys),
                 button(translations().add_key)
                     .icon(icons::PLUS)
                     .primary()
@@ -894,7 +894,7 @@ fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
     });
     let save_as = download(place, key.clone());
     let actions = move || {
-        let publish = move || present.get() && place.may(Level::Publish);
+        let publish = move || present.get() && place.may(Right::Keys);
         wrap_panel((
             show(
                 publish,
@@ -922,7 +922,7 @@ fn key_page(place: Place, key: String, tab: RwSignal<usize>) -> impl View {
                     }),
             ),
             show(
-                move || history.with(|h| !h.is_empty()) && place.may(Level::Manage),
+                move || history.with(|h| !h.is_empty()) && place.may(Right::Delete),
                 button(translations().purge)
                     .quiet()
                     .on_click(move || place.purging.set(true)),
@@ -1071,7 +1071,7 @@ fn history_tab(place: Place, key: String) -> impl View {
                 return row![].boxed();
             };
             let (old, size) = (revision.revision, value.size);
-            let may = revision.revision != latest && place.may(Level::Publish);
+            let may = revision.revision != latest && place.may(Right::Keys);
             let again = may.then(|| {
                 button(translations().restore)
                     .icon(icons::UNDO_2)

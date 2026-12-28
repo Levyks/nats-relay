@@ -26,6 +26,8 @@
 <tr><td><code>RELAY_DATA</code></td><td>The data folder. In the image <code>/data</code></td></tr>
 </table></div>
 
+<p>To let people sign in with the password they already have, see <a href="ldap.html">Sign in with LDAP</a>.</p>
+
 <h2 id="data">Data and backups</h2>
 <p>Everything is in <code>/data</code>: the database <code>relay.db</code> and, unless you set <code>RELAY_SECRET_KEY</code>, the file <code>relay.key</code>. Without the key, the stored credentials cannot be read. To make a copy:</p>
 <pre><code>docker stop relay

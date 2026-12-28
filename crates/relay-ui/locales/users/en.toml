@@ -32,6 +32,11 @@ deleted = "User deleted"
 short = "Use at least 8 characters"
 missing_name = "Enter a name"
 none = "Nobody signs in on the desktop, so there are no users here."
+account = "Signs in with"
+by_password = "Password"
+by_ldap = "LDAP"
+ldap_box = "Sign in with LDAP"
+ldap_hint = "The LDAP directory checks the password. The name here must be the one there."
 
 [audit]
 title = "Audit log"

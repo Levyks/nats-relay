@@ -1,0 +1,55 @@
+title = "Who can use this cluster"
+text = "Give access to users and groups. Somebody in several groups may do what any of them allows. Administrators may always do everything."
+nobody = "Nobody has been given access."
+give = "Give access"
+give_title = "Give access"
+edit = "Change access of {name}"
+edit_title = "Access of {name}"
+remove = "Remove access of {name}"
+who = "User or group"
+choose = "Choose a user or a group"
+users = "Users"
+groups = "Groups"
+group = "Group"
+role = "May"
+save = "Save"
+cancel = "Cancel"
+custom = "Custom"
+look = "Look only"
+reader = "Read"
+writer = "Write"
+operator = "Operate"
+manager = "Manage"
+owner = "Own"
+
+[view]
+name = "Look"
+hint = "See streams, consumers, buckets, connections and how they are doing, but no contents."
+
+[read]
+name = "Read contents"
+hint = "See messages and the values of keys, stored and live."
+
+[publish]
+name = "Send messages"
+hint = "Publish messages and send requests."
+
+[keys]
+name = "Write keys"
+hint = "Set, delete and restore keys."
+
+[consumers]
+name = "Run consumers"
+hint = "Create, change, pause and delete consumers."
+
+[streams]
+name = "Change streams"
+hint = "Create and change streams and buckets. Lower limits can remove messages."
+
+[delete]
+name = "Delete data"
+hint = "Delete and purge streams, buckets, messages and the history of keys."
+
+[configure]
+name = "Own the cluster"
+hint = "Change the connection, schemas and profiles, and decide who has access. Includes everything else."

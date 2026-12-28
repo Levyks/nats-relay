@@ -12,8 +12,10 @@ REPOSITORY = "https://github.com/Levyks/nats-relay"
 PAGES = [
     ("index", None, "Relay, a console for NATS", "See the clusters, streams, consumers, messages and keys of NATS in a browser. One small container."),
     ("start", "Get started", "Get started", "Run Relay with Docker and look at your first cluster."),
-    ("clusters", "Connect clusters", "Connect clusters", "Addresses, sign-in, the system account, and who may do what."),
+    ("clusters", "Connect clusters", "Connect clusters", "Addresses, sign-in and the system account."),
     ("server", "Run a server", "Run a server", "TLS, reverse proxies, settings, backups and updates."),
+    ("access", "Users and access", "Users and access", "Groups, and what users and groups can do on each cluster."),
+    ("ldap", "Sign in with LDAP", "Sign in with LDAP", "Let an LDAP directory check the passwords of your users."),
     ("messages", "Read messages", "Read messages", "How Relay reads message bodies, Protobuf and remote calls."),
     ("download", "Download", "Download", "The desktop program and the server for Windows and Linux."),
     ("source", "Build it", "Build it from source", "The web console and the desktop program from source."),

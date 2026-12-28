@@ -2,6 +2,10 @@
 !.cargo
 !Cargo.toml
 !Cargo.lock
+!LICENSE
+!.github
+.github/*
+!.github/licenses.py
 !crates
 !xtask
 **/target

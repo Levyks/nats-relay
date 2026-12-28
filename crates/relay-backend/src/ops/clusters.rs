@@ -1,14 +1,14 @@
 //! The clusters Relay knows: who sees them, how they are reached, and what their
 //! credentials allow.
 
-use crate::gate::{level_name, level_of};
+use crate::gate::{given, limited};
 use crate::hub::{Nats, PATIENCE, part};
-use crate::schema::{Cluster as Row, Grant, clusters, grants};
+use crate::schema::{Cluster as Row, ClusterAccessRow, clusters};
 use crate::{Backend, Result, now};
 use queria_sqlite::prelude::*;
 use relay_api::Code;
 use relay_api::clusters::*;
-use relay_api::{ApiError, Caller, Handle, Level, UserId};
+use relay_api::{ApiError, Caller, Gate as _, Handle, Needs, Right, Rights, UserId};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -245,13 +245,13 @@ async fn probe(url: &str) -> Result<(), &'static str> {
     }
 }
 
-fn shown(row: &Row, level: Level, link: Link) -> Cluster {
+fn shown(row: &Row, rights: Rights, link: Link) -> Cluster {
     Cluster {
         id: ClusterId(row.id),
         name: row.name.clone(),
         production: row.production,
         read_only: row.read_only,
-        level,
+        rights,
         link,
     }
 }
@@ -260,31 +260,23 @@ impl Handle<ClusterList> for Backend {
     #[queries]
     async fn handle(&self, who: &Caller, _: ClusterList) -> Result<Vec<Cluster>> {
         let standing = self.standing(who).await?;
-        let limited = match (&standing, who) {
-            (Some(standing), Caller::User(UserId(id))) if !standing.admin => Some(*id),
-            _ => None,
-        };
+        let limited = limited(who, standing.as_ref());
         let (rows, granted) = self
             .store
             .run(move |db| {
                 let rows = clusters().filter(|c| c.id > 0).to_vec(db)?;
-                let granted = match limited {
-                    Some(user) => Some(grants().filter(|g| g.user_id == user).to_vec(db)?),
-                    None => None,
-                };
+                let granted = limited.map(|user| given(db, user)).transpose()?;
                 Ok((rows, granted))
             })
             .await?;
         let mut list: Vec<Cluster> = rows
             .iter()
             .filter_map(|row| {
-                let level = match &granted {
-                    None => Level::Manage,
-                    Some(granted) => {
-                        level_of(&granted.iter().find(|g| g.cluster_id == row.id)?.level)?
-                    }
+                let rights = match &granted {
+                    None => Rights::ALL,
+                    Some(granted) => *granted.get(&row.id).filter(|r| !r.is_empty())?,
                 };
-                Some(shown(row, level, self.hub.link(ClusterId(row.id))))
+                Some(shown(row, rights, self.hub.link(ClusterId(row.id))))
             })
             .collect();
         list.sort_by_key(|c| c.name.to_lowercase());
@@ -294,9 +286,9 @@ impl Handle<ClusterList> for Backend {
 
 impl Handle<ClusterGet> for Backend {
     async fn handle(&self, who: &Caller, op: ClusterGet) -> Result<Cluster> {
-        let (level, _) = self.level(who, op.cluster).await?;
+        let (rights, _) = self.rights(who, op.cluster).await?;
         let row = self.cluster_row(op.cluster).await?;
-        Ok(shown(&row, level, self.hub.link(op.cluster)))
+        Ok(shown(&row, rights, self.hub.link(op.cluster)))
     }
 }
 
@@ -363,10 +355,11 @@ impl Handle<ClusterAdd> for Backend {
                         .filter(|c| c.id == id)
                         .update(tx, |c| [c.secrets.set(Some(sealed.clone()))])?;
                     if let Some(user_id) = creator {
-                        insert!(Grant {
-                            user_id,
+                        insert!(ClusterAccessRow {
                             cluster_id: id,
-                            level: level_name(Level::Manage)
+                            user_id: Some(user_id),
+                            group_id: None,
+                            rights: Rights::ALL.text()
                         })
                         .run(tx)?;
                     }
@@ -443,10 +436,8 @@ impl Handle<ClusterTest> for Backend {
     async fn handle(&self, who: &Caller, op: ClusterTest) -> Result<TestResult> {
         let row = match op.like {
             Some(cluster) => {
-                let (level, _) = self.level(who, cluster).await?;
-                if level < Level::Manage {
-                    return Err(ApiError::Forbidden(Code::NotManage.say()));
-                }
+                let owner = Needs::On(Right::Configure);
+                self.allow(who, owner, Some(cluster)).await?;
                 Some(self.cluster_row(cluster).await?)
             }
             None => {

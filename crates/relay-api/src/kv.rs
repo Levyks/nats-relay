@@ -75,9 +75,9 @@ pub enum Expect {
 crate::op::ops! {
     BucketList { cluster: ClusterId } -> Vec<Bucket>, View;
     BucketGet { cluster: ClusterId, bucket: String } -> Bucket, View;
-    BucketCreate { cluster: ClusterId, config: BucketConfig } -> (), Manage;
-    BucketUpdate { cluster: ClusterId, config: BucketConfig } -> (), Manage;
-    BucketDelete { cluster: ClusterId, bucket: String } -> (), Manage;
+    BucketCreate { cluster: ClusterId, config: BucketConfig } -> (), Streams;
+    BucketUpdate { cluster: ClusterId, config: BucketConfig } -> (), Streams;
+    BucketDelete { cluster: ClusterId, bucket: String } -> (), Delete;
 
     /// Keys in order, after `after`.
     KeyList {
@@ -90,7 +90,7 @@ crate::op::ops! {
         limit: u32,
     } -> KeyPage, View;
     /// The revisions that are kept, newest first.
-    KeyHistory { cluster: ClusterId, bucket: String, key: String } -> Vec<Revision>, View;
+    KeyHistory { cluster: ClusterId, bucket: String, key: String } -> Vec<Revision>, Read;
     /// Answers the new revision, or `Conflict`.
     KeyPut {
         cluster: ClusterId,
@@ -98,11 +98,11 @@ crate::op::ops! {
         key: String,
         value: Blob,
         expect: Expect,
-    } -> u64, Publish;
+    } -> u64, Keys;
     /// Leaves a marker; older revisions stay.
-    KeyDelete { cluster: ClusterId, bucket: String, key: String, expect: Expect } -> (), Publish;
+    KeyDelete { cluster: ClusterId, bucket: String, key: String, expect: Expect } -> (), Keys;
     /// Older revisions go as well.
-    KeyPurge { cluster: ClusterId, bucket: String, key: String, expect: Expect } -> (), Manage;
+    KeyPurge { cluster: ClusterId, bucket: String, key: String, expect: Expect } -> (), Delete;
     /// Writes the value of a kept revision again, all of it, as a new revision.
     KeyRestore {
         cluster: ClusterId,
@@ -110,7 +110,7 @@ crate::op::ops! {
         key: String,
         revision: u64,
         expect: Expect,
-    } -> u64, Publish;
+    } -> u64, Keys;
     /// The whole value of a revision, for a download.
-    KeyBody { cluster: ClusterId, bucket: String, key: String, revision: u64 } -> Blob, View;
+    KeyBody { cluster: ClusterId, bucket: String, key: String, revision: u64 } -> Blob, Read;
 }

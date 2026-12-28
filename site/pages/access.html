@@ -1,0 +1,27 @@
+<p>People sign in to the Relay server with an account of their own. An administrator makes the accounts under <b>Users</b>. What each person can do on a cluster is decided for that cluster.</p>
+
+<h2 id="give">Give access to a cluster</h2>
+<p>Open the settings of the cluster and choose <b>Give access</b>. Pick a user or a group, and one of the usual choices:</p>
+<div class="table"><table>
+<tr><th>Choice</th><th>What they can do</th></tr>
+<tr><td>Look only</td><td>See streams, consumers, buckets, connections and how they are doing. No messages and no values</td></tr>
+<tr><td>Read</td><td>Also see messages and the values of keys, stored and live</td></tr>
+<tr><td>Write</td><td>Also send messages and write keys</td></tr>
+<tr><td>Operate</td><td>Also create, change, pause and delete consumers</td></tr>
+<tr><td>Manage</td><td>Everything in NATS, such as creating, changing, purging and deleting streams and buckets</td></tr>
+<tr><td>Own</td><td>Also change the connection, schemas and decode profiles, see all accounts, and decide who has access</td></tr>
+</table></div>
+<p>If none of them fits, tick the single permissions below the choice. A person without access does not see that the cluster exists. Administrators can do everything on every cluster.</p>
+
+<h2 id="permissions">Good to know about permissions</h2>
+<ul>
+<li>Relay reaches NATS with the credentials of the cluster, not with those of the person. What these credentials cannot do, nobody can do through Relay.</li>
+<li><b>Change streams</b> can make data go away too: a lower limit removes the messages above it.</li>
+<li>A key can also be written by a message to <code>$KV.bucket.key</code>. That takes <b>Write keys</b> as well. Sending to other subjects that begin with <code>$</code> takes every permission in NATS.</li>
+<li>A push consumer makes NATS send messages, so it takes <b>Send messages</b> as well.</li>
+<li>On a cluster that is marked read-only, nobody changes anything through Relay, whatever they have been given.</li>
+</ul>
+
+<h2 id="groups">Groups</h2>
+<p>Under <b>Groups</b>, put users together, and then give the group access like a user. Somebody in several groups can do what any of them allows, and what was given to them alone. There is nothing that takes a permission away again, so give groups only what everybody in them needs.</p>
+<p>A change holds at once, also for people who are signed in. The audit log keeps who gave what to whom.</p>

@@ -12,8 +12,8 @@ use fake::{Fake, http};
 use queria_sqlite::prelude::*;
 use relay_api::clusters::{Auth, ClusterConfig, Secret};
 use relay_api::monitor::*;
-use relay_api::{ApiError, Caller, ClusterId, Level, Listen, LiveEvent, Op, UserId};
-use relay_backend::schema::{Cluster, Grant, User};
+use relay_api::{ApiError, Caller, ClusterId, Listen, LiveEvent, Op, Rights, UserId};
+use relay_backend::schema::{Cluster, ClusterAccessRow, User};
 use relay_backend::{Backend, Config};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -43,6 +43,7 @@ pub async fn backend(config: ClusterConfig) -> (Backend, ClusterId, tempfile::Te
     let backend = Backend::open(Config {
         data_dir: dir.path().to_owned(),
         key: Some([1; 32]),
+        ldap: None,
     })
     .await
     .unwrap();
@@ -50,28 +51,24 @@ pub async fn backend(config: ClusterConfig) -> (Backend, ClusterId, tempfile::Te
     (backend, id, dir)
 }
 
-/// A user with a grant on the cluster.
+/// A user with these rights on the cluster.
 #[queries]
-pub async fn user(backend: &Backend, id: i64, level: Level) -> Caller {
-    let level = match level {
-        Level::View => "view",
-        Level::Publish => "publish",
-        Level::Manage => "manage",
-    };
+pub async fn user(backend: &Backend, id: i64, rights: Rights) -> Caller {
     backend
         .store()
         .run(move |db| {
             insert!(User {
                 id,
-                name: level,
+                name: format!("user {id}"),
                 password: "",
                 created_ms: 0
             })
             .run(db)?;
-            insert!(Grant {
-                user_id: id,
+            insert!(ClusterAccessRow {
                 cluster_id: 1,
-                level
+                user_id: Some(id),
+                group_id: None,
+                rights: rights.text()
             })
             .run(db)?;
             Ok(())
@@ -340,8 +337,8 @@ async fn what_a_viewer_of_the_cluster_sees() {
         password: Secret::New("sys".into()),
     };
     let (backend, cluster, _dir) = backend(config).await;
-    let viewer = user(&backend, 1, Level::View).await;
-    let manager = user(&backend, 2, Level::Manage).await;
+    let viewer = user(&backend, 1, Rights::READ).await;
+    let manager = user(&backend, 2, Rights::ALL).await;
 
     let scope = ask_as(&backend, &viewer, ScopeGet { cluster }).await;
     assert_eq!(scope, Ok(Some("APP".into())));
@@ -410,12 +407,12 @@ async fn a_viewer_sees_no_connection_when_the_own_account_is_not_known() {
         password: Secret::New("sys".into()),
     };
     let (backend, cluster, _dir) = backend(config).await;
-    let viewer = user(&backend, 1, Level::View).await;
+    let viewer = user(&backend, 1, Rights::READ).await;
     let closed = |error: ApiError| {
         let ApiError::Unavailable(text) = error else {
             panic!("{error:?}");
         };
-        assert!(text.contains("manages this cluster"), "{text}");
+        assert!(text.contains("owns this cluster"), "{text}");
     };
     let all = list(cluster, "", ConnectionOrder::Name);
     closed(ask_as(&backend, &viewer, all.clone()).await.unwrap_err());

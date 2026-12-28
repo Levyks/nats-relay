@@ -362,7 +362,7 @@ fn events_arrive_and_filter_by_severity() {
 fn a_viewer_is_told_what_is_narrowed_and_offered_no_raw_answer() {
     let viewer = || {
         let mut cluster = common::cluster(1, "prod");
-        cluster.level = relay_api::Level::View;
+        cluster.rights = relay_api::Rights::READ;
         backend()
             .on::<relay_api::clusters::ClusterList>(move |_| Ok(vec![cluster.clone()]))
             .on::<ScopeGet>(|_| Ok(Some("ORDERS".into())))

@@ -255,6 +255,46 @@ pub(crate) fn failure<A: 'static, T: 'static>(action: Action<A, T>) -> impl View
     )
 }
 
+/// A box to tick, with what it means under it, where it can wrap.
+pub(crate) fn ticked(box_: impl View + 'static, hint: sagui_i18n::Text) -> impl View {
+    col![box_, text(hint).caption().muted().wrap()]
+        .gap(2)
+        .stretch()
+}
+
+/// The words of a [`removal`].
+pub(crate) struct Removal {
+    pub button: sagui_i18n::Text,
+    pub title: String,
+    pub text: sagui_i18n::Text,
+    pub confirm: sagui_i18n::Text,
+    pub cancel: sagui_i18n::Text,
+}
+
+/// A button that deletes what a dialog is about, and asks there first.
+pub(crate) fn removal(
+    asking: RwSignal<bool>,
+    words: Removal,
+    busy: impl Fn() -> bool + 'static,
+    delete: impl Fn() + 'static,
+) -> impl View {
+    either(
+        move || asking.get(),
+        col![
+            text(words.title).bold().wrap(),
+            text(words.text).wrap(),
+            row![
+                button(words.confirm).danger().busy(busy).on_click(delete),
+                button(words.cancel).on_click(move || asking.set(false)),
+            ]
+            .gap(8),
+        ]
+        .gap(8)
+        .stretch(),
+        row![button(words.button).on_click(move || asking.set(true))],
+    )
+}
+
 /// Asks before doing: `body` says what goes, and `ready` whether it may be done.
 pub(crate) fn confirm<B, T>(
     open: RwSignal<bool>,

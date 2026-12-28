@@ -16,6 +16,21 @@ pub struct AuditRow {
     pub error: Option<String>,
 }
 
+#[table("cluster_access")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClusterAccessRow {
+    #[key]
+    #[default]
+    pub id: i64,
+    #[belongs_to(Cluster)]
+    pub cluster_id: i64,
+    #[belongs_to(User)]
+    pub user_id: Option<i64>,
+    #[belongs_to(UserGroup)]
+    pub group_id: Option<i64>,
+    pub rights: String,
+}
+
 #[table("clusters")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cluster {
@@ -51,16 +66,15 @@ pub struct Draft {
     pub changed_ms: i64,
 }
 
-#[table("grants")]
+#[table("members")]
 #[derive(Clone, Debug, PartialEq)]
-pub struct Grant {
+pub struct Member {
+    #[key]
+    #[belongs_to(UserGroup)]
+    pub group_id: i64,
     #[key]
     #[belongs_to(User)]
     pub user_id: i64,
-    #[key]
-    #[belongs_to(Cluster)]
-    pub cluster_id: i64,
-    pub level: String,
 }
 
 #[table("preferences")]
@@ -112,6 +126,16 @@ pub struct Session {
     pub seen_ms: i64,
 }
 
+#[table("user_groups")]
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserGroup {
+    #[key]
+    #[default]
+    pub id: i64,
+    pub name: String,
+    pub created_ms: i64,
+}
+
 #[table("users")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct User {
@@ -127,18 +151,22 @@ pub struct User {
     #[default]
     pub disabled: bool,
     pub created_ms: i64,
+    #[default]
+    pub ldap: bool,
 }
 
 /// Every table above, for `check_schema`.
 pub const TABLES: &[&queria_sqlite::TableInfo] = &[
     AuditRow::TABLE,
+    ClusterAccessRow::TABLE,
     Cluster::TABLE,
     Draft::TABLE,
-    Grant::TABLE,
+    Member::TABLE,
     Preference::TABLE,
     Profile::TABLE,
     Schema::TABLE,
     Session::TABLE,
+    UserGroup::TABLE,
     User::TABLE,
 ];
 
@@ -146,4 +174,6 @@ pub const TABLES: &[&queria_sqlite::TableInfo] = &[
 pub const MIGRATIONS: &[queria_sqlite::Migration<'static>] = queria_sqlite::migrations![
     "../migrations/V1__first.sql",
     "../migrations/V2__preferences.sql",
+    "../migrations/V3__ldap.sql",
+    "../migrations/V4__groups.sql",
 ];

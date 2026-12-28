@@ -1,6 +1,6 @@
 //! The clusters a console knows, and how to reach them.
 
-use crate::{Level, Time};
+use crate::{Rights, Time};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -95,7 +95,7 @@ pub struct Cluster {
     pub read_only: bool,
     /// What the caller may do. Where `read_only` is set, `Publish` and `Manage` only
     /// hold for what Relay itself keeps, such as schemas and who has access.
-    pub level: Level,
+    pub rights: Rights,
     pub link: Link,
 }
 

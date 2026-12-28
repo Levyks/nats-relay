@@ -27,14 +27,18 @@ macro_rules! sentences {
 
 sentences! {
     WrongPassword => "Wrong name or password.",
+    LdapOffline => "The LDAP directory that checks your password does not answer. Try again later.",
+    LdapPassword => "Your password is in the LDAP directory and is changed there.",
+    LdapOff => "This server has no LDAP directory.",
     TooManyAttempts => "Too many attempts. Try again in {0} minutes.",
     CurrentPassword => "The current password is not right.",
     PasswordShort => "A password needs at least {0} characters.",
     PasswordLong => "This password is too long.",
     NewUserPassword => "A new user needs a password.",
     AdminOnly => "Only an administrator may do this.",
-    OnlyLook => "You may only look at this cluster.",
-    NotManage => "You may not manage this cluster.",
+    NoRight => "You do not have the permission for this on this cluster.",
+    NoGroup => "There is no such group.",
+    GroupNameTaken => "Another group has this name.",
     ReadOnly => "This cluster is read-only in Relay. Its settings can change that.",
     NotAddClusters => "You may not add clusters.",
     NoLongerSee => "You may no longer see this.",
@@ -102,7 +106,7 @@ sentences! {
     ConfigureMonitoring => "Server figures need the system account or the monitoring address. Set one in the cluster's settings.",
     MonitoringSilent => "The monitoring address {0} did not answer: {1}",
     SystemAccountGot => "The system account got: {0}",
-    UnknownAccount => "Relay cannot tell which NATS account is its own, so only somebody who manages this cluster can see its connections.",
+    UnknownAccount => "Relay cannot tell which NATS account is its own, so only somebody who owns this cluster can see its connections.",
     RelayLost => "Relay lost its connection.",
 }
 

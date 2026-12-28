@@ -1,0 +1,55 @@
+title = "Quem pode usar este cluster"
+text = "Dê acesso a usuários e grupos. Quem está em vários grupos pode fazer o que qualquer um deles permite. Administradores sempre podem tudo."
+nobody = "Ninguém recebeu acesso."
+give = "Dar acesso"
+give_title = "Dar acesso"
+edit = "Mudar o acesso de {name}"
+edit_title = "Acesso de {name}"
+remove = "Remover o acesso de {name}"
+who = "Usuário ou grupo"
+choose = "Escolha um usuário ou um grupo"
+users = "Usuários"
+groups = "Grupos"
+group = "Grupo"
+role = "Pode"
+save = "Salvar"
+cancel = "Cancelar"
+custom = "Personalizado"
+look = "Só olhar"
+reader = "Ler"
+writer = "Escrever"
+operator = "Operar"
+manager = "Gerenciar"
+owner = "Administrar"
+
+[view]
+name = "Olhar"
+hint = "Ver streams, consumers, buckets, conexões e como estão, mas nenhum conteúdo."
+
+[read]
+name = "Ler conteúdo"
+hint = "Ver mensagens e os valores das chaves, guardados e ao vivo."
+
+[publish]
+name = "Enviar mensagens"
+hint = "Publicar mensagens e enviar requests."
+
+[keys]
+name = "Escrever chaves"
+hint = "Definir, excluir e restaurar chaves."
+
+[consumers]
+name = "Operar consumers"
+hint = "Criar, mudar, pausar e excluir consumers."
+
+[streams]
+name = "Mudar streams"
+hint = "Criar e mudar streams e buckets. Limites menores podem remover mensagens."
+
+[delete]
+name = "Excluir dados"
+hint = "Excluir e limpar streams, buckets, mensagens e o histórico das chaves."
+
+[configure]
+name = "Administrar o cluster"
+hint = "Mudar a conexão, os schemas e os perfis, e decidir quem tem acesso. Inclui todo o resto."

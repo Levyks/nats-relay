@@ -3,10 +3,10 @@
 use crate::decode::Call;
 use crate::kv::KeyRow;
 use crate::monitor::{Event, Sample};
-use crate::{ApiError, Blob, ClusterId, Needs, Time};
+use crate::{ApiError, Blob, ClusterId, Needs, Right, Time};
 use serde::{Deserialize, Serialize};
 
-/// What to listen to. All of it needs [`Needs::View`] on the cluster.
+/// What to listen to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "what", rename_all = "snake_case")]
 pub enum Listen {
@@ -31,7 +31,13 @@ pub enum Listen {
 }
 
 impl Listen {
-    pub const NEEDS: Needs = Needs::View;
+    /// Contents need more than figures.
+    pub fn needs(&self) -> Needs {
+        Needs::On(match self {
+            Self::Rates { .. } | Self::Events { .. } => Right::View,
+            Self::Messages { .. } | Self::Keys { .. } | Self::Calls { .. } => Right::Read,
+        })
+    }
 
     pub fn cluster(&self) -> ClusterId {
         match self {

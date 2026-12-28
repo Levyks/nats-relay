@@ -32,8 +32,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=relay-registry-$TARGE
         *) echo "no build for $TARGETARCH" >&2; exit 1 ;; \
     esac \
     && cargo zigbuild --release --locked -p relay-server --target "$triple" \
-    && mkdir -p /out/data \
-    && cp "target/$triple/release/relay-server" /out/relay-server
+    && mkdir -p /out/data /out/licenses \
+    && cp "target/$triple/release/relay-server" /out/relay-server \
+    && cp LICENSE /out/licenses/ \
+    && python3 .github/licenses.py /out/licenses/THIRD-PARTY-LICENSES.txt \
+        "relay-server:$triple" relay-web:wasm32-unknown-unknown
 
 FROM gcr.io/distroless/static-debian13:nonroot
 LABEL org.opencontainers.image.title="Relay" \
@@ -42,6 +45,7 @@ LABEL org.opencontainers.image.title="Relay" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/Levyks/nats-relay"
 COPY --from=server /out/relay-server /relay-server
+COPY --from=server /out/licenses /licenses
 # A new volume takes over the owner of this folder.
 COPY --from=server --chown=65532:65532 --chmod=700 /out/data /data
 ENV RELAY_DATA=/data RELAY_LISTEN=0.0.0.0:8480

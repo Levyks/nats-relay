@@ -3,7 +3,7 @@
 
 use relay_api::access::{Me, WhoAmI};
 use relay_api::clusters::{Cluster, ClusterList, Link};
-use relay_api::{ClusterId, Level};
+use relay_api::{ClusterId, Rights};
 use relay_ui::testing::Fake;
 use relay_ui::{Relay, Route, root, theme};
 use sagui::headless::TestApp;
@@ -15,7 +15,7 @@ pub fn cluster(id: i64, name: &str) -> Cluster {
         name: name.into(),
         production: false,
         read_only: false,
-        level: Level::Manage,
+        rights: Rights::ALL,
         link: Link::Connected {
             server: "n1".into(),
             version: "2.12.0".into(),
@@ -31,6 +31,7 @@ pub fn signed_in() -> Fake {
             Ok(Me {
                 user: None,
                 can_add_clusters: true,
+                ldap: false,
                 version: "test".into(),
             })
         })

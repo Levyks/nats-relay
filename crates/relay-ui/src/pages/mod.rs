@@ -8,6 +8,7 @@ pub(crate) mod connections;
 pub(crate) mod consumers;
 mod diff;
 pub(crate) mod events;
+pub(crate) mod groups;
 pub(crate) mod kv;
 pub(crate) mod lab;
 pub(crate) mod live;

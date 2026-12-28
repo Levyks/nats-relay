@@ -19,6 +19,7 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["net", "signal"] }
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ldap3 = { version = "0.12.1", default-features = false, features = ["tls-rustls-ring"] }
 
 [dev-dependencies]
 relay-backend = { workspace = true, features = ["testing"] }

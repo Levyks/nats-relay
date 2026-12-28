@@ -7,7 +7,7 @@ use crate::route::{Page, Route};
 use crate::words::Failed;
 use relay_api::access::{PreferencesGet, WhoAmI};
 use relay_api::clusters::{ClusterList, Link};
-use relay_api::{ApiError, ClusterId};
+use relay_api::{ApiError, ClusterId, Right};
 use sagui::prelude::*;
 use sagui_icons as icons;
 use std::time::Duration;
@@ -141,7 +141,10 @@ fn items(relay: Relay) -> Vec<NavItem> {
         if relay.transport_signs_in() && relay.is_admin() {
             items.extend(nav_section(
                 n.administration,
-                [nav_route(Route::Users, n.users).icon(icons::USERS)],
+                [
+                    nav_route(Route::Users, n.users).icon(icons::USER),
+                    nav_route(Route::Groups, n.groups).icon(icons::USERS),
+                ],
             ));
         }
         if relay.is_admin() {
@@ -150,6 +153,8 @@ fn items(relay: Relay) -> Vec<NavItem> {
         return items;
     };
     let to = move |page: Page| Route::Cluster(id, page);
+    // Pages that only show contents. A cluster that is not known yet may have them.
+    let reads = relay.cluster(id).is_none_or(|c| c.rights.has(Right::Read));
     macro_rules! under {
         ($($pattern:pat_param)|+) => {
             |r: &Route| matches!(r, Route::Cluster(_, $($pattern)|+))
@@ -159,23 +164,22 @@ fn items(relay: Relay) -> Vec<NavItem> {
         nav_route(to(Page::Overview), n.overview).icon(icons::LAYOUT_DASHBOARD),
         nav_route(to(Page::Events), n.events).icon(icons::ACTIVITY),
     ];
-    items.extend(nav_section(
-        n.core,
-        [
-            nav_route(to(Page::Live), n.live).icon(icons::MESSAGES_SQUARE),
-            nav_route(to(Page::Subjects(None)), n.subjects)
-                .icon(icons::RADIO)
-                .covers(under!(Page::Subjects(_))),
-            nav_route(to(Page::Connections), n.connections)
-                .icon(icons::CABLE)
-                .covers(under!(
-                    Page::Connections | Page::Connection(..) | Page::ServerConnections(_)
-                )),
-            nav_route(to(Page::Servers), n.servers)
-                .icon(icons::SERVER)
-                .covers(under!(Page::Servers | Page::Server(_))),
-        ],
-    ));
+    let live = nav_route(to(Page::Live), n.live).icon(icons::MESSAGES_SQUARE);
+    let mut core = Vec::from_iter(reads.then_some(live));
+    core.extend([
+        nav_route(to(Page::Subjects(None)), n.subjects)
+            .icon(icons::RADIO)
+            .covers(under!(Page::Subjects(_))),
+        nav_route(to(Page::Connections), n.connections)
+            .icon(icons::CABLE)
+            .covers(under!(
+                Page::Connections | Page::Connection(..) | Page::ServerConnections(_)
+            )),
+        nav_route(to(Page::Servers), n.servers)
+            .icon(icons::SERVER)
+            .covers(under!(Page::Servers | Page::Server(_))),
+    ]);
+    items.extend(nav_section(n.core, core));
     items.extend(nav_section(
         n.jetstream,
         [
@@ -192,18 +196,17 @@ fn items(relay: Relay) -> Vec<NavItem> {
                 .covers(under!(Page::Buckets | Page::Bucket(..))),
         ],
     ));
-    items.extend(nav_section(
-        n.inspection,
-        [
-            nav_route(to(Page::Calls(None)), n.calls)
-                .icon(icons::ARROW_RIGHT_LEFT)
-                .covers(under!(Page::Calls(_))),
-            nav_route(to(Page::Schemas(None)), n.schemas)
-                .icon(icons::FILE_CODE)
-                .covers(under!(Page::Schemas(_))),
-            nav_route(to(Page::Profiles), n.profiles).icon(icons::WORKFLOW),
-        ],
-    ));
+    let calls = nav_route(to(Page::Calls(None)), n.calls)
+        .icon(icons::ARROW_RIGHT_LEFT)
+        .covers(under!(Page::Calls(_)));
+    let mut inspection = Vec::from_iter(reads.then_some(calls));
+    inspection.extend([
+        nav_route(to(Page::Schemas(None)), n.schemas)
+            .icon(icons::FILE_CODE)
+            .covers(under!(Page::Schemas(_))),
+        nav_route(to(Page::Profiles), n.profiles).icon(icons::WORKFLOW),
+    ]);
+    items.extend(nav_section(n.inspection, inspection));
     items.extend(nav_section(
         n.tools,
         [nav_route(to(Page::Lab), n.lab).icon(icons::SQUARE_TERMINAL)],
@@ -275,6 +278,7 @@ fn page_of(relay: Relay, route: Route) -> AnyView {
         Route::Clusters => pages::clusters::list(relay).boxed(),
         Route::ClusterSettings(id) => pages::clusters::settings(relay, id).boxed(),
         Route::Users => pages::users::list(relay).boxed(),
+        Route::Groups => pages::groups::list(relay).boxed(),
         Route::Audit => pages::users::audit(relay).boxed(),
         Route::Settings => pages::settings::screen(relay).boxed(),
         Route::NotFound(path) => {

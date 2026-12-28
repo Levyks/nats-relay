@@ -68,7 +68,7 @@ pub(crate) fn is_noted(name: &str) -> bool {
 fn target(body: &Value) -> String {
     const NAMES: &[&str] = &[
         "stream", "consumer", "bucket", "key", "seq", "subject", "path", "name", "id", "user",
-        "level", "revision",
+        "group", "revision",
     ];
     let mut parts = Vec::new();
     for holder in [
@@ -76,6 +76,7 @@ fn target(body: &Value) -> String {
         body.get("config"),
         body.get("draft"),
         body.get("profile"),
+        body.get("holder"),
     ] {
         for name in NAMES {
             match holder.and_then(|h| h.get(name)) {
@@ -84,6 +85,10 @@ fn target(body: &Value) -> String {
                 _ => {}
             }
         }
+    }
+    if let Some(Value::Array(rights)) = body.get("rights") {
+        let names: Vec<_> = rights.iter().filter_map(Value::as_str).collect();
+        parts.push(names.join(" "));
     }
     let text = parts.join(" / ");
     text.chars().take(300).collect()

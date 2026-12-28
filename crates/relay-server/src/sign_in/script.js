@@ -8,7 +8,7 @@ const TEXTS = {
     promise: "Veja o que o seu NATS está fazendo.",
     promise_text: "Streams, consumers, conexões e mensagens ao vivo de todos os seus clusters, em um só lugar.",
     title: "Entrar",
-    subtitle: "Use a conta que o administrador criou para você.",
+    subtitle: "Use a conta que o administrador indicou para você.",
     name: "Nome",
     password: "Senha",
     show: "Mostrar",
@@ -22,6 +22,7 @@ const TEXTS = {
     missing_password: "Informe sua senha",
     wrong: "Nome ou senha incorretos.",
     too_many: "Tentativas demais. Tente de novo em {minutes} min.",
+    directory: "O diretório LDAP que confere sua senha não responde. Tente de novo mais tarde.",
     unreachable: "Não foi possível falar com o servidor do Relay.",
     failed: "O servidor do Relay respondeu com {status}.",
     not_kept: "O navegador não guardou a sessão. Abra o Relay por HTTPS e permita cookies.",
@@ -34,6 +35,7 @@ const ENGLISH = {
   missing_password: "Enter your password",
   wrong: "Wrong name or password.",
   too_many: "Too many attempts. Try again in {minutes} min.",
+  directory: "The LDAP directory that checks your password does not answer. Try again later.",
   unreachable: "The server of Relay cannot be reached.",
   failed: "The server of Relay answered with {status}.",
   not_kept: "The browser did not keep the session. Open Relay over HTTPS and allow cookies.",
@@ -168,6 +170,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Other refusals have the same status, so the words decide.
     const error = await answer.json().catch(() => null);
     if (error?.text === ENGLISH.wrong) return ["wrong"];
+    if (error?.text === ENGLISH.directory) return ["directory"];
     return ["failed", { status: answer.status }];
   }
 

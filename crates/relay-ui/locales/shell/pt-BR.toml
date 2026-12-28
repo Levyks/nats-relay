@@ -4,6 +4,7 @@ subtitle = "Console NATS"
 [nav]
 clusters = "Clusters"
 users = "Usuários"
+groups = "Grupos"
 audit = "Auditoria"
 settings = "Configurações"
 overview = "Visão geral"

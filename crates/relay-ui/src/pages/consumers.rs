@@ -7,7 +7,7 @@ use crate::pages::streams::{
 use crate::parts::{CARD_END, page, panel, title_row, trail};
 use crate::{Page, Relay, Route, StreamTab};
 use relay_api::jetstream::*;
-use relay_api::{ClusterId, Level, Time};
+use relay_api::{ClusterId, Right, Time};
 use sagui::prelude::detail as fact;
 use sagui::prelude::*;
 use sagui_icons as icons;
@@ -246,7 +246,7 @@ pub(crate) fn of_stream(relay: Relay, cluster: ClusterId, stream: String) -> imp
     let toasts = relay.toasts;
     let content = col![
         show(
-            move || relay.may(cluster, Level::Manage),
+            move || relay.may(cluster, Right::Consumers),
             row![
                 button(t.create)
                     .icon(icons::PLUS)
@@ -459,7 +459,7 @@ fn whole(one: One, trend: RwSignal<Vec<f64>>) -> impl View {
     };
     let controls = move || {
         show(
-            move || relay.may(cluster, Level::Manage),
+            move || relay.may(cluster, Right::Consumers),
             wrap_panel((
                 button(t.edit)
                     .icon(icons::PENCIL)

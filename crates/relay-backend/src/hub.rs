@@ -272,7 +272,7 @@ async fn dial(
             async move { follow(&link, &refused, event) }
         });
     if let Some(pem) = &config.tls_ca {
-        options = options.tls_client_config(tls(pem)?);
+        options = options.tls_client_config(tls(Some(pem))?);
     }
     let urls: Vec<async_nats::ServerAddr> = config
         .urls
@@ -292,15 +292,16 @@ async fn dial(
     }
 }
 
-/// Trusts the authorities in `pem` besides those of the system.
+/// Trusts the authorities of the system, and those in `pem`.
 // rustls deprecates its ring provider, which is the one that async-nats is built with.
 #[allow(deprecated)]
-fn tls(pem: &str) -> Result<rustls::ClientConfig> {
+pub fn tls(pem: Option<&str>) -> Result<rustls::ClientConfig> {
     let invalid = || ApiError::Invalid("These are not certificates in PEM form.".into());
-    let own: Vec<CertificateDer<'_>> = CertificateDer::pem_slice_iter(pem.as_bytes())
-        .collect::<Result<_, _>>()
-        .map_err(|_| invalid())?;
-    if own.is_empty() {
+    let own: Vec<CertificateDer<'_>> =
+        CertificateDer::pem_slice_iter(pem.unwrap_or_default().as_bytes())
+            .collect::<Result<_, _>>()
+            .map_err(|_| invalid())?;
+    if pem.is_some() && own.is_empty() {
         return Err(invalid());
     }
     let mut roots = rustls::RootCertStore::empty();
