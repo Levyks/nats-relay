@@ -29,6 +29,7 @@ jobs:
             folder="relay-server-$version-linux-$name"
             mkdir "$folder"
             install -m 755 "image/linux_$docker/relay-server" "$folder/"
+            cp LICENSE "$folder/"
             python3 .github/licenses.py "$folder/THIRD-PARTY-LICENSES.txt" \
               "relay-server:$triple-unknown-linux-musl" relay-web:wasm32-unknown-unknown
             tar -czf "out/$folder.tar.gz" --owner=0 --group=0 "$folder"
@@ -64,6 +65,8 @@ jobs:
           mkdir "$server" "$desktop"
           cp target/release/relay-server.exe "$server/"
           cp target/release/relay.exe "$desktop/"
+          cp LICENSE "$server/"
+          cp LICENSE "$desktop/"
           python .github/licenses.py "$server/THIRD-PARTY-LICENSES.txt" \
             relay-server:x86_64-pc-windows-msvc relay-web:wasm32-unknown-unknown
           python .github/licenses.py "$desktop/THIRD-PARTY-LICENSES.txt" \
@@ -107,6 +110,7 @@ jobs:
           folder="relay-desktop-$version-linux-x64"
           mkdir out "$folder"
           install -m 755 target/release/relay "$folder/"
+          cp LICENSE "$folder/"
           python3 .github/licenses.py "$folder/THIRD-PARTY-LICENSES.txt" \
             relay-desktop:x86_64-unknown-linux-gnu
           tar -czf "out/$folder.tar.gz" --owner=0 --group=0 "$folder"

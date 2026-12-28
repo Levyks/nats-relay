@@ -15,7 +15,7 @@ cargo run --release -p relay-server -- --insecure-cookies</code></pre>
 <h2 id="desktop">The desktop program</h2>
 <p>The same screens in a window of their own, without a server and without signing in:</p>
 <pre><code>cargo run --release -p relay-desktop</code></pre>
-<p>It has been used on Windows so far. There are no ready-made downloads yet.</p>
+<p>Ready-made ones are on the page <a href="download.html">Download</a>.</p>
 
 <h2 id="contribute">How it is made</h2>
 <p>The screens for the browser and the desktop are the same Rust code, made with <a href="https://github.com/Levyks/sagui">sagui</a>. <a href="{{repository}}/blob/main/docs/architecture.md">architecture.md</a> explains the parts and how a question travels from a screen to NATS and back.</p>

@@ -1,0 +1,24 @@
+<p>The <a href="{{repository}}/releases/latest">latest release</a> has the programs, for people who do not use the <a href="start.html">Docker image</a>. Each one is a single file in an archive: unpack it and start it.</p>
+
+<div class="table"><table>
+<tr><th>Program</th><th>For</th><th>Archive</th></tr>
+<tr><td>Desktop</td><td>Windows, 64-bit</td><td><code>relay-desktop-…-windows-x64.zip</code></td></tr>
+<tr><td>Desktop</td><td>Linux, 64-bit</td><td><code>relay-desktop-…-linux-x64.tar.gz</code></td></tr>
+<tr><td>Server</td><td>Windows, 64-bit</td><td><code>relay-server-…-windows-x64.zip</code></td></tr>
+<tr><td>Server</td><td>Linux, 64-bit</td><td><code>relay-server-…-linux-x64.tar.gz</code></td></tr>
+<tr><td>Server</td><td>Linux, ARM 64-bit</td><td><code>relay-server-…-linux-arm64.tar.gz</code></td></tr>
+</table></div>
+
+<h2 id="desktop">The desktop program</h2>
+<p>Relay in a window of its own, for one person: there is no server to run and nobody signs in. Start <code>relay.exe</code> on Windows or <code>./relay</code> on Linux, and <a href="clusters.html">add a cluster</a>.</p>
+<p class="note">The programs are not signed, so Windows may warn before the first start. Choose <b>More info</b> and then <b>Run anyway</b>, if you trust the download.</p>
+<p>It has been used on Windows. The one for Linux is new and little tried; it needs a desktop from 2022 or later, such as Ubuntu 22.04 or Debian 12. There is none for macOS yet.</p>
+
+<h2 id="server">The server</h2>
+<p>The web console without Docker. On your own computer:</p>
+<pre><code>./relay-server --insecure-cookies</code></pre>
+<p>It is then on <a href="http://127.0.0.1:8480">http://127.0.0.1:8480</a>, writes the password of the user <code>admin</code> to the terminal once, and keeps its data in the folder <code>relay-data</code>, in the folder you start it from. <code>--insecure-cookies</code> allows signing in without HTTPS: leave it out on a server, and read <a href="server.html">Run a server</a>. The program for Linux needs nothing else installed.</p>
+
+<h2 id="check">Check a download</h2>
+<p><code>SHA256SUMS</code> in the release holds the checksums. With the archives in the same folder:</p>
+<pre><code>sha256sum --check --ignore-missing SHA256SUMS</code></pre>

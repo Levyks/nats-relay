@@ -4,6 +4,7 @@ description = "Relay as a web server: signs people in, answers over HTTP and ser
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

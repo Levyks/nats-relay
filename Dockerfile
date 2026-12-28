@@ -39,6 +39,7 @@ FROM gcr.io/distroless/static-debian13:nonroot
 LABEL org.opencontainers.image.title="Relay" \
       org.opencontainers.image.description="A console for NATS" \
       org.opencontainers.image.url="https://levyks.github.io/nats-relay/" \
+      org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/Levyks/nats-relay"
 COPY --from=server /out/relay-server /relay-server
 # A new volume takes over the owner of this folder.

@@ -4,6 +4,7 @@ description = "Reads message bodies: formats, Protobuf schemas and the rules of 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [lints]

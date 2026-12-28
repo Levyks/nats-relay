@@ -15,6 +15,7 @@ PAGES = [
     ("clusters", "Connect clusters", "Connect clusters", "Addresses, sign-in, the system account, and who may do what."),
     ("server", "Run a server", "Run a server", "TLS, reverse proxies, settings, backups and updates."),
     ("messages", "Read messages", "Read messages", "How Relay reads message bodies, Protobuf and remote calls."),
+    ("download", "Download", "Download", "The desktop program and the server for Windows and Linux."),
     ("source", "Build it", "Build it from source", "The web console and the desktop program from source."),
 ]
 

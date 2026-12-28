@@ -18,6 +18,8 @@ Open <http://localhost:8480>, sign in and add the address of a NATS server. To g
 
 `RELAY_INSECURE_COOKIES=1` allows signing in over plain HTTP and is for your own computer. For a server with HTTPS read [Run a server](https://levyks.github.io/nats-relay/server.html).
 
+Prefer a window of its own, or a server without Docker? The [latest release](https://github.com/Levyks/nats-relay/releases/latest) has both for Windows and Linux.
+
 ## What it does
 
 - Shows servers, connections, rates and what needs attention, such as a consumer at its ack limit.
@@ -38,3 +40,5 @@ cargo run --release -p relay-desktop                        # or in a window of 
 This needs Rust 1.92, a C compiler and `rustup target add wasm32-unknown-unknown`. `docker build -t nats-relay .` needs only Docker. [docs/architecture.md](docs/architecture.md) explains the parts.
 
 Relay is young: version 0.1. It is an independent project and not part of the NATS project.
+
+Relay is under the [Apache License 2.0](LICENSE).

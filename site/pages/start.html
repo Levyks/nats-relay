@@ -1,4 +1,4 @@
-<p>You need Docker. The image is for amd64 and arm64.</p>
+<p>You need Docker. The image is for amd64 and arm64. Without Docker, <a href="download.html">download</a> the desktop program or the server.</p>
 
 <h2 id="run">1. Start Relay</h2>
 <pre><code>docker run -d --name relay -p 127.0.0.1:8480:8480 -v relay-data:/data -e RELAY_INSECURE_COOKIES=1 levyks/nats-relay</code></pre>
