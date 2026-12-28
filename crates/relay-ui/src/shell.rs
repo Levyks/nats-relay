@@ -274,7 +274,7 @@ fn page_of(relay: Relay, route: Route) -> AnyView {
         Route::ClusterSettings(id) => pages::clusters::settings(relay, id).boxed(),
         Route::Users => pages::users::list(relay).boxed(),
         Route::Groups => pages::groups::list(relay).boxed(),
-        Route::Audit => pages::users::audit(relay).boxed(),
+        Route::Audit => pages::audit::screen(relay).boxed(),
         Route::Settings => pages::settings::screen(relay).boxed(),
         Route::NotFound(path) => {
             let t = translations().missing;

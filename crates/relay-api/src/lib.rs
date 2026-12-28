@@ -6,6 +6,7 @@
 //! [`Handle`] after the same check. Each area of the console has its own file.
 
 pub mod access;
+pub mod audit;
 pub mod clusters;
 pub mod decode;
 pub mod jetstream;

@@ -193,7 +193,7 @@ fn the_audit_log_and_the_settings_fit() {
             }])
         });
         let (relay, mut ui) = open(&fake, Route::Audit, width);
-        ui.by_text("StreamPurge").expect_count(1);
+        ui.by_text("Purge stream").expect_count(1);
         ui.expect_no_overflow();
         ui.assert_accessible();
         relay.router.go(Route::Settings);

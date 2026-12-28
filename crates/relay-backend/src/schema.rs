@@ -15,6 +15,8 @@ pub struct AuditRow {
     pub target: String,
     pub error: Option<String>,
     pub token: Option<String>,
+    #[default]
+    pub room: i64,
 }
 
 #[table("cluster_access")]
@@ -207,4 +209,5 @@ pub const MIGRATIONS: &[queria_sqlite::Migration<'static>] = queria_sqlite::migr
     "../migrations/V3__ldap.sql",
     "../migrations/V4__groups.sql",
     "../migrations/V5__tokens.sql",
+    "../migrations/V6__audit.sql",
 ];

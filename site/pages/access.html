@@ -25,3 +25,7 @@
 <h2 id="groups">Groups</h2>
 <p>Under <b>Groups</b>, put users together, and then give the group access like a user. Somebody in several groups can do what any of them allows, and what was given to them alone. There is nothing that takes a permission away again, so give groups only what everybody in them needs.</p>
 <p>A change holds at once, also for people who are signed in. The audit log keeps who gave what to whom.</p>
+
+<h2 id="audit">The audit log</h2>
+<p>Administrators see under <b>Audit log</b> what was changed through Relay, by whom, and what programs read with an <a href="api.html">access token</a>. Search it by any word, and narrow it by user, cluster, kind, days, people or programs, and what failed. Messages and the values of keys are never written down.</p>
+<p>The log does not grow without end. Relay keeps the newest 100,000 changes, 50,000 readings by programs and 20,000 times somebody signed in or out. Each has a limit of its own, so a busy program does not push out who deleted a stream. A full log takes about 16 MB.</p>

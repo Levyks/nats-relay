@@ -7,10 +7,15 @@ use crate::{Backend, Result, now};
 use queria_sqlite::prelude::*;
 use relay_api::Code;
 use relay_api::access::*;
+use relay_api::audit::AuditNames;
 use relay_api::{ApiError, Caller, Handle, Time};
 
 /// Entries of the audit log that one question can bring.
 const PAGE: u32 = 500;
+/// Names to choose from; somebody who guesses can make up many.
+const NAMES: usize = 1000;
+/// Words that one search of it can have.
+const WORDS: usize = 10;
 
 fn user(row: &Row) -> User {
     User {
@@ -334,11 +339,55 @@ impl Handle<AuditPage> for Backend {
     async fn handle(&self, _: &Caller, op: AuditPage) -> Result<Vec<AuditEntry>> {
         let before = op.before.unwrap_or(i64::MAX);
         let limit = op.limit.clamp(1, PAGE);
+        let filter = op.filter;
+        if filter.search.len() > WORDS {
+            return Err(ApiError::Invalid("These are too many words.".into()));
+        }
         let rows: Vec<AuditRow> = self
             .store
             .run(move |db| {
                 audit()
-                    .filter(|a| a.id < before)
+                    .filter(|a| {
+                        let mut all = vec![a.id.lt(before)];
+                        for word in &filter.search {
+                            let text = || word.text.clone();
+                            all.push(Cond::any([
+                                a.user_name.contains_ignore_case(text()),
+                                a.token.contains_ignore_case(text()),
+                                a.cluster_name.contains_ignore_case(text()),
+                                a.action.contains_ignore_case(text()),
+                                a.target.contains_ignore_case(text()),
+                                a.error.contains_ignore_case(text()),
+                                a.action.is_in(word.also.clone()),
+                            ]));
+                        }
+                        if let Some(user) = &filter.user {
+                            all.push(a.user_name.eq_ignore_case(user.clone()));
+                        }
+                        if let Some(cluster) = &filter.cluster {
+                            all.push(a.cluster_name.eq_ignore_case(cluster.clone()));
+                        }
+                        if let Some(program) = filter.program {
+                            all.push(if program {
+                                a.token.is_not_null()
+                            } else {
+                                a.token.is_null()
+                            });
+                        }
+                        if let Some(kind) = filter.kind {
+                            all.push(a.action.is_in(kind.actions().collect::<Vec<_>>()));
+                        }
+                        if filter.failed {
+                            all.push(a.error.is_not_null());
+                        }
+                        if let Some(Time(from)) = filter.from {
+                            all.push(a.at_ms.ge(from));
+                        }
+                        if let Some(Time(until)) = filter.until {
+                            all.push(a.at_ms.lt(until));
+                        }
+                        Cond::all(all)
+                    })
                     .order_by(|a| a.id.desc())
                     .take(u64::from(limit))
                     .to_vec(db)
@@ -357,5 +406,28 @@ impl Handle<AuditPage> for Backend {
                 error: row.error,
             })
             .collect())
+    }
+}
+
+impl Handle<AuditNamesGet> for Backend {
+    #[queries]
+    async fn handle(&self, _: &Caller, _: AuditNamesGet) -> Result<AuditNames> {
+        self.store
+            .run(|db| {
+                let users = audit().everything().select(|a| a.user_name).distinct();
+                let clusters = audit().everything().select(|a| a.cluster_name).distinct();
+                let sorted = |mut names: Vec<String>| {
+                    names.retain(|name| !name.is_empty());
+                    names.sort_by_key(|name| name.to_lowercase());
+                    names.dedup_by_key(|name| name.to_lowercase());
+                    names.truncate(NAMES);
+                    names
+                };
+                Ok(AuditNames {
+                    users: sorted(users.to_vec(db)?),
+                    clusters: sorted(clusters.to_vec(db)?),
+                })
+            })
+            .await
     }
 }

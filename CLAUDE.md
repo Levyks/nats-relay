@@ -17,12 +17,14 @@ An open source console for NATS, as a desktop application and as a web server. R
 
 It is built with sagui, a Rust GUI library. Do not guess its API: it is young, and what you remember is wrong. It is an ordinary dependency from crates.io: read `docs/ai-agents.md` in the folder of the `sagui` crate that cargo downloaded (`cargo metadata` names it), and then the guides it names.
 
+After a change of a screen, look at the running application with `sagui-inspect` (`cargo run -p relay-desktop --features inspect`, a debug build): `problems` at a usual and at the smallest size, and one walk through what changed. What only the web has, such as users and tokens, is looked at with pictures from the tests.
+
 Something missing or broken in sagui: do not work around it silently and do not change sagui. Write it in your report with a small example.
 
 ## Building
 
 - `cargo check -p <crate>`, `cargo test -p <crate>`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all`.
-- A changed migration: add `V2__name.sql` in `crates/relay-backend/migrations`, never edit one that is on `main`, then run `queria generate` in `crates/relay-backend` (`cargo install queria-cli`).
+- A changed migration: add `V2__name.sql` in `crates/relay-backend/migrations`, never edit one that is on `main`, then run `queria generate` in `crates/relay-backend` (`cargo install queria-cli --features sqlite`).
 - Tests that need a server run only when `RELAY_TEST_NATS_SERVER` holds the path of a `nats-server` program, which they start themselves on a free port with a temporary folder. Without it they say so and pass.
 - `crates/relay-server/tests/lldap/run.sh` tries LDAP against LLDAP in Docker.
 - Do not open windows on the desktop, download programs or push without being asked.

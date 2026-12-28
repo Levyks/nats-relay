@@ -1,6 +1,7 @@
 //! The pages, one file or folder for each group. Each has its own texts, in
 //! `locales/<page>`.
 
+pub(crate) mod audit;
 pub(crate) mod calls;
 mod cli;
 pub(crate) mod clusters;

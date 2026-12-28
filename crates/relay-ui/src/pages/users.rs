@@ -1,16 +1,13 @@
-//! Who may sign in, and what was done through Relay.
+//! Who may sign in.
 
 use crate::{Relay, parts};
-use relay_api::access::{AuditEntry, AuditPage, User, UserDelete, UserId, UserList, UserSave};
+use relay_api::access::{User, UserDelete, UserId, UserList, UserSave};
 use sagui::prelude::*;
 
 sagui_i18n::load! {
     en: "locales/users/en.toml",
     pt_br: "locales/users/pt-BR.toml",
 }
-
-/// Entries of the audit log asked for at once.
-const PAGE: u32 = 100;
 
 fn role(user: &User) -> String {
     let t = translations();
@@ -256,105 +253,4 @@ fn editor(relay: Relay, draft: Draft, users: Load<Vec<User>>, me: Option<UserId>
     let mut parts = vec![form.boxed()];
     parts.extend(removal.map(|view| view.boxed()));
     vstack(parts).gap(16).stretch()
-}
-
-pub(crate) fn audit(relay: Relay) -> impl View {
-    let t = translations();
-    let rows = signal(Vec::<AuditEntry>::new());
-    let more = signal(false);
-    let first = signal(true);
-    let fetch = task(move |before: Option<i64>| {
-        relay.call(AuditPage {
-            before,
-            limit: PAGE,
-        })
-    })
-    .on_success(move |page: Vec<AuditEntry>| {
-        more.set(page.len() == PAGE as usize);
-        first.set(false);
-        rows.update(|rows| rows.extend(page));
-    });
-    fetch.run(None);
-    // The desktop has one person, so a column of users would say nothing.
-    let signs_in = relay.transport_signs_in();
-    let mut columns = vec![
-        Column::computed(t.audit.time, |e: &AuditEntry| parts::date_time(e.at))
-            .id("time")
-            .width(200),
-        Column::text(t.audit.action, |e: &AuditEntry| &e.action).id("action"),
-        Column::text(t.audit.cluster, |e: &AuditEntry| &e.cluster)
-            .id("cluster")
-            .hide_below(520.0),
-        Column::text(t.audit.target, |e: &AuditEntry| &e.target)
-            .id("target")
-            .flex(2)
-            .hide_below(680.0),
-        Column::computed(t.audit.result, |e: &AuditEntry| match &e.error {
-            None => translations().audit.ok.get(),
-            Some(error) => translations().audit.failed(error.clone()).get(),
-        })
-        .id("result")
-        .flex(2),
-    ];
-    if signs_in {
-        columns.insert(
-            1,
-            // With the name of the token where a program did it.
-            Column::computed(t.audit.user, |e: &AuditEntry| match &e.token {
-                Some(token) => format!("{} · {token}", e.user),
-                None => e.user.clone(),
-            })
-            .id("user")
-            .hide_below(420.0),
-        );
-    }
-    let log = table(rows, |e: &AuditEntry| e.id)
-        .columns(columns)
-        .empty(move || {
-            text(move || {
-                let t = translations().audit;
-                if fetch.busy() {
-                    t.loading.get()
-                } else if fetch.error().is_some() {
-                    String::new()
-                } else {
-                    t.empty.get()
-                }
-            })
-            .muted()
-        })
-        .accessible_label(move || translations().audit.title.get())
-        .flex(1);
-    let failed = row![
-        info_bar(move || fetch.error().unwrap_or_default()).danger(),
-        button(t.audit.retry).on_click(move || {
-            let before = rows.with_untracked(|r| r.last().map(|e| e.id));
-            fetch.run(before);
-        }),
-    ]
-    .gap(8);
-    let older = button(t.audit.older)
-        .busy(move || fetch.busy())
-        .on_click(move || fetch.run(rows.with_untracked(|r| r.last().map(|e| e.id))));
-    border(
-        dock![
-            col![
-                text(t.audit.title).title(),
-                text(t.audit.subtitle).muted().wrap(),
-            ]
-            .gap(8)
-            .stretch()
-            .dock_top(),
-            col![
-                show(move || fetch.error().is_some(), failed),
-                row![show(move || more.get(), older)],
-            ]
-            .gap(8)
-            .stretch()
-            .dock_bottom(),
-            log,
-        ]
-        .spacing(12),
-    )
-    .padding(Insets::uniform_xy(28.0, 24.0))
 }

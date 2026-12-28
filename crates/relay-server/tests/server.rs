@@ -503,6 +503,7 @@ async fn audit(backend: &Backend) -> Vec<AuditEntry> {
     let page = AuditPage {
         before: None,
         limit: 100,
+        filter: Default::default(),
     };
     let mut entries = ask(backend, page).await;
     entries.reverse();

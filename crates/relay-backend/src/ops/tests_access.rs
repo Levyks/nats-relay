@@ -883,6 +883,7 @@ async fn what_a_token_reads_is_written_down_once_a_minute() {
     let page = AuditPage {
         before: None,
         limit: 50,
+        filter: Default::default(),
     };
     let log = ask(&backend, &Caller::Local, page).await.unwrap();
     let read: Vec<_> = log.iter().filter(|e| e.action == "MessageGet").collect();
@@ -894,4 +895,100 @@ async fn what_a_token_reads_is_written_down_once_a_minute() {
     }
     let made = log.iter().find(|e| e.action == "TokenCreate").unwrap();
     assert_eq!((&*made.target, &made.token), ("ai", &None));
+}
+
+#[tokio::test]
+async fn the_log_is_searched_by_everything_in_it() {
+    use relay_api::audit::*;
+    let (backend, _dir, cluster, ann) = with_ann(Rights::READ).await;
+    let person = Caller::User(ann);
+    let who = program(&backend, &person, token("nightly", cluster, Rights::READ)).await;
+    let look = relay_api::jetstream::MessageGet {
+        cluster,
+        stream: "ORDERS".into(),
+        seq: 7,
+    };
+    let _ = ask(&backend, &who, look).await;
+    let gone = relay_api::jetstream::StreamDelete {
+        cluster,
+        stream: "INVOICES_100%".into(),
+    };
+    let _ = ask(&backend, &person, gone).await;
+    let find = async |filter: AuditFilter| -> Vec<String> {
+        let page = AuditPage {
+            before: None,
+            limit: 50,
+            filter,
+        };
+        let page = ask(&backend, &Caller::Local, page).await.unwrap();
+        page.into_iter().map(|e| e.action).collect()
+    };
+    let words = |words: &[(&str, &[&str])]| AuditFilter {
+        search: words
+            .iter()
+            .map(|(text, also)| AuditWord {
+                text: (*text).into(),
+                also: also.iter().map(|a| (*a).into()).collect(),
+            })
+            .collect(),
+        ..AuditFilter::default()
+    };
+    // In the target, the name of the token and the cluster, whatever the case.
+    assert_eq!(find(words(&[("invoices", &[])])).await, ["StreamDelete"]);
+    // `%` is a letter like others.
+    assert_eq!(find(words(&[("100%", &[])])).await, ["StreamDelete"]);
+    assert_eq!(find(words(&[("%s", &[])])).await, [""; 0]);
+    assert_eq!(
+        find(words(&[("NIGHTLY", &[]), ("orders", &[])])).await,
+        ["MessageGet", "TokenCreate"][..1]
+    );
+    assert_eq!(
+        find(words(&[("nightly", &[])])).await,
+        ["MessageGet", "TokenCreate"]
+    );
+    // A word that the screen has for an action.
+    assert_eq!(
+        find(words(&[("apagou", &["StreamDelete"])])).await,
+        ["StreamDelete"]
+    );
+    let all = AuditFilter::default;
+    let filter = AuditFilter {
+        program: Some(true),
+        ..all()
+    };
+    assert_eq!(find(filter).await, ["MessageGet"]);
+    let filter = AuditFilter {
+        user: Some("Ann".into()),
+        program: Some(false),
+        ..all()
+    };
+    assert_eq!(find(filter).await, ["StreamDelete", "TokenCreate"]);
+    let filter = AuditFilter {
+        kind: Some(AuditKind::Settings),
+        cluster: Some("orders".into()),
+        ..all()
+    };
+    assert_eq!(find(filter).await, [""; 0], "it was added without a name");
+    let filter = AuditFilter {
+        kind: Some(AuditKind::Streams),
+        failed: true,
+        ..all()
+    };
+    assert_eq!(find(filter).await, ["StreamDelete"]);
+    let now = crate::now();
+    let filter = AuditFilter {
+        until: Some(relay_api::Time(now.0 - 3_600_000)),
+        ..all()
+    };
+    assert_eq!(find(filter).await, [""; 0]);
+    let filter = AuditFilter {
+        from: Some(relay_api::Time(now.0 - 3_600_000)),
+        ..all()
+    };
+    assert!(find(filter).await.len() >= 5);
+
+    let names = ask(&backend, &Caller::Local, AuditNamesGet {}).await;
+    let names = names.unwrap();
+    assert_eq!(names.users, ["ann", "local"]);
+    assert_eq!(names.clusters, ["orders"]);
 }

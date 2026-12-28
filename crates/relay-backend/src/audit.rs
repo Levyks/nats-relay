@@ -4,6 +4,7 @@
 use crate::schema::{AuditRow, clusters};
 use crate::{Backend, now};
 use queria_sqlite::prelude::*;
+use relay_api::audit::AuditKind;
 use relay_api::{ApiError, Caller};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -180,6 +181,15 @@ impl Entry {
     }
 }
 
+/// Which limit an entry counts for; the limits are in `V6__audit.sql`.
+fn room(action: &str) -> i64 {
+    match AuditKind::of(action) {
+        Some(AuditKind::Read) => 1,
+        Some(AuditKind::SignIn) => 2,
+        _ => 0,
+    }
+}
+
 /// Puts one entry in the log. `user` is a name, and that of the token where it is one.
 #[queries]
 pub(crate) async fn write(
@@ -191,6 +201,7 @@ pub(crate) async fn write(
     error: Option<String>,
 ) {
     let at_ms = now().0;
+    let room = room(&action);
     let written = backend.store.run(move |db| {
         insert!(AuditRow {
             at_ms,
@@ -199,7 +210,8 @@ pub(crate) async fn write(
             cluster_name: cluster_name.clone(),
             action: action.clone(),
             target: target.clone(),
-            error: error.clone()
+            error: error.clone(),
+            room
         })
         .run(db)?;
         Ok(())
@@ -286,46 +298,54 @@ mod tests {
 
     #[tokio::test]
     #[queries]
-    async fn the_log_keeps_the_newest_entries() {
+    async fn each_kind_of_entry_has_room_of_its_own() {
         let (backend, _dir) = crate::tests::backend().await;
-        write(
-            &backend,
-            ("a".into(), None),
-            String::new(),
-            "A".into(),
-            String::new(),
-            None,
-        )
-        .await;
-        backend
-            .store
-            .run(|db| {
-                insert!(AuditRow {
-                    id: 100_001,
-                    at_ms: 0,
-                    user_name: "b",
-                    token: None,
-                    cluster_name: "",
-                    action: "B",
-                    target: "",
-                    error: None
+        let put = |action: &'static str, count: u32| {
+            backend.store.run(move |db| {
+                db.write(|tx| {
+                    for _ in 0..count {
+                        insert!(AuditRow {
+                            at_ms: 0,
+                            user_name: "a",
+                            token: None,
+                            cluster_name: "",
+                            action,
+                            target: "",
+                            error: None,
+                            room: room(action)
+                        })
+                        .run(tx)?;
+                    }
+                    Ok(())
                 })
-                .run(db)?;
-                Ok(())
             })
-            .await
-            .unwrap();
-        let kept = backend
-            .store
-            .run(|db| {
-                crate::schema::audit()
-                    .everything()
-                    .select(|a| a.action)
-                    .to_vec(db)
-            })
-            .await
-            .unwrap();
-        assert_eq!(kept, ["B"]);
+        };
+        put("StreamDelete", 3).await.unwrap();
+        put("MessageGet", 3).await.unwrap();
+        // A flood of these leaves the others alone.
+        put("SignIn", 20_300).await.unwrap();
+        let kept = backend.store.run(|db| {
+            let all = crate::schema::audit().everything();
+            all.select(|a| a.action).to_vec(db)
+        });
+        let kept = kept.await.unwrap();
+        let count = |action| kept.iter().filter(|a| *a == action).count() as u32;
+        assert_eq!((count("StreamDelete"), count("MessageGet")), (3, 3));
+        let most = AuditKind::SignIn.kept();
+        assert!((most..most + 100).contains(&count("SignIn")));
+    }
+
+    #[test]
+    fn the_limits_that_are_told_are_the_real_ones() {
+        let sql = include_str!("../migrations/V6__audit.sql");
+        for action in ["StreamDelete", "MessageGet", "SignIn"] {
+            let kept = AuditKind::of(action).unwrap().kept();
+            let rule = format!(
+                "WHERE room = {} ORDER BY id DESC LIMIT 1 OFFSET {kept})",
+                room(action)
+            );
+            assert!(sql.contains(&rule), "{rule}");
+        }
     }
 
     #[test]
@@ -341,6 +361,9 @@ mod tests {
             monitor::NAMES,
         ]
         .concat();
+        for name in all.iter().filter(|name| is_noted(name)) {
+            assert!(AuditKind::of(name).is_some(), "{name} is in no kind");
+        }
         // Whoever adds a question decides here on which side it is.
         let reads: Vec<_> = all.iter().filter(|name| !is_noted(name)).collect();
         for name in reads {

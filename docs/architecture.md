@@ -42,6 +42,8 @@ A cluster a user has no access to is answered as one that does not exist.
 
 An access token (`tokens`, `token_access`) makes a `Caller::Token`. It has the rights that both the token and its user have, is never an administrator, and may ask only what is in `TOKEN_QUESTIONS`. That list is also the documented API: `site/api.json` holds an example of each question and answer, the website shows it and `tests/programs.rs` compares it, so a change there is a change for other people's programs. What a token reads is written to the audit log.
 
+The audit log has three limits of their own, for changes, for what programs read and for signing in, so that much of one pushes out nothing of another (`relay_api::audit`, `V6__audit.sql`). A new question that changes something needs a line in `audit::ACTIONS` and words in `locales/audit`; tests say so.
+
 ## Programs
 
 `relay-server` answers a token on `/api/{question}` like a browser, but asks for no `Origin`, and on `/mcp` as tools for AI programs. `mcp/mod.rs` is the protocol, without a session, in its newest version and those with a handshake. `mcp/tools.rs` has the tools: each asks one or more of Relay's questions through `Backend::call`, so that every check holds, and `mcp/answer.rs` keeps the answers short. The desktop has neither.

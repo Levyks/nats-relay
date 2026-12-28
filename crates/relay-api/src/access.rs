@@ -1,5 +1,6 @@
 //! Users, sessions and who may do what on which cluster.
 
+use crate::audit::{AuditFilter, AuditNames};
 use crate::{ClusterId, Rights, Time};
 use serde::{Deserialize, Serialize};
 
@@ -213,5 +214,12 @@ crate::op::ops! {
     TokenDelete { id: TokenId } -> (), SignedIn;
 
     /// Newest first, before `before`.
-    AuditPage { before: Option<i64>, limit: u32 } -> Vec<AuditEntry>, Admin;
+    AuditPage {
+        before: Option<i64>,
+        limit: u32,
+        #[serde(default)]
+        filter: AuditFilter,
+    } -> Vec<AuditEntry>, Admin;
+    /// What there is to choose from.
+    AuditNamesGet {} -> AuditNames, Admin;
 }
