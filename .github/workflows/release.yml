@@ -44,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: server-linux, path: out/* }
 
-  windows:
+  server-windows:
     runs-on: windows-latest
     defaults: { run: { shell: bash } }
     env:
@@ -55,24 +55,15 @@ jobs:
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --target wasm32-unknown-unknown
       - run: RUSTFLAGS= cargo xtask web
       - run: cargo build --release --locked -p relay-server
-      - run: cargo build --release --locked -p relay-desktop
       - name: Pack
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          mkdir out
-          server="relay-server-$version-windows-x64"
-          desktop="relay-desktop-$version-windows-x64"
-          mkdir "$server" "$desktop"
-          cp target/release/relay-server.exe "$server/"
-          cp target/release/relay.exe "$desktop/"
-          cp LICENSE "$server/"
-          cp LICENSE "$desktop/"
-          python .github/licenses.py "$server/THIRD-PARTY-LICENSES.txt" \
+          folder="relay-server-$version-windows-x64"
+          mkdir out "$folder"
+          cp target/release/relay-server.exe LICENSE "$folder/"
+          python .github/licenses.py "$folder/THIRD-PARTY-LICENSES.txt" \
             relay-server:x86_64-pc-windows-msvc relay-web:wasm32-unknown-unknown
-          python .github/licenses.py "$desktop/THIRD-PARTY-LICENSES.txt" \
-            relay-desktop:x86_64-pc-windows-msvc
-          7z a "out/$server.zip" "$server"
-          7z a "out/$desktop.zip" "$desktop"
+          7z a "out/$folder.zip" "$folder"
       - name: Try
         shell: pwsh
         run: |
@@ -82,6 +73,30 @@ jobs:
           & (Get-Item relay-server-*\relay-server.exe) health
           if ($LASTEXITCODE) { throw "the server does not answer" }
           Stop-Process $server
+      - uses: actions/upload-artifact@v4
+        with: { name: server-windows, path: out/* }
+
+  desktop-windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
+      - run: cargo build --release --locked -p relay-desktop
+      - name: Pack
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          folder="relay-desktop-$version-windows-x64"
+          mkdir out "$folder"
+          cp target/release/relay.exe LICENSE "$folder/"
+          python .github/licenses.py "$folder/THIRD-PARTY-LICENSES.txt" \
+            relay-desktop:x86_64-pc-windows-msvc
+          7z a "out/$folder.zip" "$folder"
+      - name: Try
+        shell: pwsh
+        run: |
           $env:RELAY_DATA = "$env:RUNNER_TEMP\desktop"
           $desktop = Start-Process (Get-Item relay-desktop-*\relay.exe) -PassThru
           Start-Sleep 8
@@ -93,7 +108,7 @@ jobs:
           $picture.Save("$PWD\windows.png")
           Stop-Process $desktop
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: out/* }
+        with: { name: desktop-windows, path: out/* }
       - uses: actions/upload-artifact@v4
         with: { name: picture-windows, path: windows.png }
 
@@ -132,7 +147,7 @@ jobs:
 
   draft:
     if: github.ref_type == 'tag'
-    needs: [server-linux, windows, desktop-linux]
+    needs: [server-linux, server-windows, desktop-linux, desktop-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -145,7 +160,7 @@ jobs:
         with: { path: found }
       - run: |
           mkdir out
-          mv found/{server-linux,windows,desktop-linux}/* out/
+          mv found/{server,desktop}-{linux,windows}/* out/
           (cd out && sha256sum * > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "Relay ${GITHUB_REF_NAME#v}" --generate-notes out/*

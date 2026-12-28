@@ -83,6 +83,8 @@ fn main() {
         .app_id("dev.levyks.relay")
         .size(1280.0, 800.0)
         .min_size(360.0, 480.0)
+        // The window does not take the one of the program file.
+        .icon_rgba(include_bytes!("../icon/window.rgba").to_vec(), 64, 64)
         .theme((theme(false), theme(true)));
     let backend = match opened {
         Ok(backend) => backend,
