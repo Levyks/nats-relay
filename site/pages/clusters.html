@@ -1,0 +1,35 @@
+<p>A cluster in Relay is one or more addresses and one NATS account. To look at two accounts of the same servers, add the cluster twice.</p>
+
+<h2 id="addresses">Addresses</h2>
+<p>Enter one address per line. Start with <code>tls://</code> to require TLS. If your servers use certificates of your own authority, paste its certificate under More.</p>
+
+<h2 id="sign-in">Signing in to NATS</h2>
+<p>Relay signs in with a user and password, a token, an NKey seed, or the contents of a <code>.creds</code> file. The secrets are encrypted in Relay's database and never shown again. If you change an address you have to enter them again, so that nobody can send a stored secret to a server of their own.</p>
+
+<h2 id="figures">Figures about servers and connections</h2>
+<p>An ordinary NATS user sees only its own account. For servers, connections, and who subscribes to a subject, give Relay one of these:</p>
+<ul>
+<li><b>A user of the system account.</b> The best choice: Relay then sees every server and every connection of the cluster.</li>
+<li><b>Monitoring addresses</b>, such as <code>http://nats-1:8222</code>, one for each server.</li>
+</ul>
+<p>Where Relay cannot see everything, its screens say so.</p>
+
+<h2 id="rights">Who may do what</h2>
+<p>Under Users, an administrator adds people. In the settings of a cluster, choose who can use it and what they may do:</p>
+<div class="table"><table>
+<tr><th>Right</th><th>Allows</th></tr>
+<tr><td>Look</td><td>Seeing everything, including the contents of messages</td></tr>
+<tr><td>Publish</td><td>Also publishing, sending requests and writing keys</td></tr>
+<tr><td>Manage</td><td>Also creating, changing, purging and deleting, and changing the settings of the cluster</td></tr>
+</table></div>
+<p>Administrators may do everything on every cluster. Somebody without access to a cluster does not learn that it exists.</p>
+
+<h2 id="careful">Clusters to be careful with</h2>
+<ul>
+<li><b>Production</b> marks a cluster with a warning colour, and the Message lab asks before it sends there.</li>
+<li><b>Read-only</b> refuses every change through Relay, also by administrators.</li>
+</ul>
+<p>For certainty that does not depend on Relay, also give its NATS user only the permissions it needs.</p>
+
+<h2 id="listening">What Relay does to your cluster</h2>
+<p>Reading stored messages acknowledges nothing and leaves no consumers. Two screens do subscribe while they are in use: <b>Live messages</b> and the <b>RPC inspector</b>. While they listen, a request on those subjects no longer fails at once with "no responders", because there is a listener. Both screens say so.</p>

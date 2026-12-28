@@ -1,0 +1,50 @@
+<p>For more than your own computer, put Relay behind a reverse proxy with HTTPS and tell it its address.</p>
+
+<h2 id="proxy">Behind a reverse proxy</h2>
+<pre><code>docker run -d --name relay --restart unless-stopped -p 127.0.0.1:8480:8480 -v relay-data:/data -e RELAY_PUBLIC_URL=https://relay.example.com -e RELAY_TRUSTED_PROXIES=172.16.0.0/12 levyks/nats-relay</code></pre>
+<p>Without <code>RELAY_INSECURE_COOKIES</code>, people can sign in over HTTPS only. The proxy has to pass on WebSockets and add the caller to <code>X-Forwarded-For</code>. With nginx:</p>
+<pre><code>location / {
+    proxy_pass http://127.0.0.1:8480;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+}</code></pre>
+<p><code>RELAY_TRUSTED_PROXIES</code> says whose <code>X-Forwarded-For</code> is believed. Without it, everybody seems to come from the proxy: they share one limit on wrong passwords, and the audit log names the proxy. A proxy on the host reaches the container from a Docker network, which the value above covers with Docker's usual addresses. List your proxies and nothing wider, because whoever connects from there can claim any address.</p>
+
+<h2 id="settings">Settings</h2>
+<div class="table"><table>
+<tr><th>Variable</th><th>What it does</th></tr>
+<tr><td><code>RELAY_PUBLIC_URL</code></td><td>The address people type, behind a proxy</td></tr>
+<tr><td><code>RELAY_TRUSTED_PROXIES</code></td><td>Addresses and networks of proxies, separated by commas</td></tr>
+<tr><td><code>RELAY_INSECURE_COOKIES</code></td><td><code>1</code> allows signing in over plain HTTP</td></tr>
+<tr><td><code>RELAY_ADMIN_PASSWORD</code></td><td>The password of <code>admin</code>, used at the very first start only. Without it, a random one is written to the log</td></tr>
+<tr><td><code>RELAY_SECRET_KEY</code></td><td>64 hex digits that encrypt the credentials of clusters. Without it, Relay makes a key file in its data folder</td></tr>
+<tr><td><code>RELAY_LOG</code></td><td>What to log, such as <code>info</code> (the default) or <code>debug</code></td></tr>
+<tr><td><code>RELAY_LISTEN</code></td><td>Where to listen. In the image <code>0.0.0.0:8480</code></td></tr>
+<tr><td><code>RELAY_DATA</code></td><td>The data folder. In the image <code>/data</code></td></tr>
+</table></div>
+
+<h2 id="data">Data and backups</h2>
+<p>Everything is in <code>/data</code>: the database <code>relay.db</code> and, unless you set <code>RELAY_SECRET_KEY</code>, the file <code>relay.key</code>. Without the key, the stored credentials cannot be read. To make a copy:</p>
+<pre><code>docker stop relay
+docker run --rm -v relay-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/relay-data.tgz -C /data .
+docker start relay</code></pre>
+<p>The copy holds the database and the key together, so keep it as safe as the credentials themselves. Run one Relay on a data folder, not several.</p>
+<p>If you use a folder of the host in place of a volume, it must be writable for the user 65532, which Relay runs as.</p>
+
+<h2 id="updates">Updates</h2>
+<p>Pull the new image and make the container again. The database is brought up to date at the start. Make a copy first: an older Relay may not read a newer database.</p>
+<pre><code>docker compose pull
+docker compose up -d</code></pre>
+
+<h2 id="image">About the image</h2>
+<p>It holds one static program and the certificates that TLS needs, on Google's distroless base. There is no shell and no package manager in it, and it does not run as root. It also runs with a read-only file system, as in the <a href="start.html#compose">compose file</a>. Its health check asks <code>/healthz</code>, which you can use too.</p>
+
+<h2 id="security">Signing in</h2>
+<ul>
+<li>Passwords are kept as Argon2id hashes, and wrong guesses are limited.</li>
+<li>A session ends after 30 days without use and after 90 days in any case, and when the password changes or the user is disabled.</li>
+<li>There is no single sign-on and no second factor yet. If you need them, put them in the proxy.</li>
+</ul>

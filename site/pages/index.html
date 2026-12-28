@@ -1,0 +1,48 @@
+<main>
+<section class="hero">
+  <h1>See what your NATS is doing</h1>
+  <p class="lead">Relay is a console for NATS clusters, streams, consumers, messages and keys. It runs as one small container, and you open it in a browser.</p>
+  <div class="go"><a class="button" href="start.html">Get started</a><a href="{{repository}}">Source on GitHub</a></div>
+  {{shot overview | The overview of a cluster: three servers, message rates, and a consumer that needs attention}}
+</section>
+
+<section class="band">
+  <h2>Try it now</h2>
+  <p>This starts Relay on your computer. The password of the user <code>admin</code> is in the log.</p>
+  <pre><code>docker run -d --name relay -p 127.0.0.1:8480:8480 -v relay-data:/data -e RELAY_INSECURE_COOKIES=1 levyks/nats-relay
+docker logs relay</code></pre>
+  <p>Then open <a href="http://localhost:8480">localhost:8480</a>. No NATS server at hand? The <a href="start.html#compose">compose file</a> brings one.</p>
+</section>
+
+<div class="band">
+<section class="look">
+  <div><h2>Find the consumer that is stuck</h2><p>Relay shows how far behind each consumer is and names the trouble: at its ack limit, nobody listening, paused, redelivering. What NATS says and what Relay only suspects are kept apart.</p></div>
+  {{shot consumers | A list of consumers, one of them marked as at the ack limit}}
+</section>
+<section class="look">
+  <div><h2>Open any stored message</h2><p>Search a stream by subject, time, sequence or words. Bodies are shown as JSON, text, Protobuf or hex. Looking at a message acknowledges nothing and leaves no consumer behind.</p></div>
+  {{shot messages | The messages of a stream beside the decoded body of one of them}}
+</section>
+<section class="look">
+  <div><h2>Ask who gets a subject</h2><p>Type a subject and see the subscriptions that match it, the streams that would store it and the consumers that would deliver it.</p></div>
+  {{shot subjects | The answer for the subject orders.created: one subscription, one stream and two consumers}}
+</section>
+<section class="look">
+  <div><h2>Follow a key through time</h2><p>Browse Key-Value buckets, watch them change, and compare one revision of a key with another.</p></div>
+  {{shot kv | A key-value bucket with the value of one key}}
+</section>
+</div>
+
+<section class="band">
+  <h2>Made to be shared with a team</h2>
+  <p>One server for everybody who works with your clusters.</p>
+  <dl class="facts">
+    <div><dt>Several clusters</dt><dd>Mark one as production, or make it read-only for everybody.</dd></div>
+    <div><dt>Rights for each person</dt><dd>Look, publish or manage, set for each cluster.</dd></div>
+    <div><dt>An audit log</dt><dd>Who changed what through Relay. It never holds messages or values.</dd></div>
+    <div><dt>Secrets stay on the server</dt><dd>The credentials of a cluster are encrypted and never sent to a browser.</dd></div>
+    <div><dt>One file to keep</dt><dd>Relay stores its data in SQLite. It needs no other database.</dd></div>
+    <div><dt>English and Portuguese</dt><dd>With a light and a dark theme, also on a phone.</dd></div>
+  </dl>
+</section>
+</main>

@@ -1,0 +1,21 @@
+<p>You need <a href="https://rustup.rs">Rust</a> 1.92 or newer and a C compiler, for SQLite.</p>
+<pre><code>git clone {{repository}}
+cd nats-relay</code></pre>
+
+<h2 id="image">The Docker image</h2>
+<p>This needs only Docker:</p>
+<pre><code>docker build -t nats-relay .</code></pre>
+
+<h2 id="web">The web console</h2>
+<pre><code>rustup target add wasm32-unknown-unknown
+cargo xtask web
+cargo run --release -p relay-server -- --insecure-cookies</code></pre>
+<p>Relay is then on <a href="http://127.0.0.1:8480">http://127.0.0.1:8480</a> and keeps its data in the folder <code>relay-data</code>.</p>
+
+<h2 id="desktop">The desktop program</h2>
+<p>The same screens in a window of their own, without a server and without signing in:</p>
+<pre><code>cargo run --release -p relay-desktop</code></pre>
+<p>It has been used on Windows so far. There are no ready-made downloads yet.</p>
+
+<h2 id="contribute">How it is made</h2>
+<p>The screens for the browser and the desktop are the same Rust code, made with <a href="https://github.com/Levyks/sagui">sagui</a>. <a href="{{repository}}/blob/main/docs/architecture.md">architecture.md</a> explains the parts and how a question travels from a screen to NATS and back.</p>

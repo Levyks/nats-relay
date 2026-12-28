@@ -1,0 +1,50 @@
+<p>You need Docker. The image is for amd64 and arm64.</p>
+
+<h2 id="run">1. Start Relay</h2>
+<pre><code>docker run -d --name relay -p 127.0.0.1:8480:8480 -v relay-data:/data -e RELAY_INSECURE_COOKIES=1 levyks/nats-relay</code></pre>
+<p>Only your own computer can reach it like this. <code>RELAY_INSECURE_COOKIES=1</code> allows signing in without HTTPS: leave it out on a server, and read <a href="server.html">Run a server</a> first.</p>
+
+<h2 id="sign-in">2. Sign in</h2>
+<p>The first start makes the user <code>admin</code> with a random password and writes it to the log once:</p>
+<pre><code>docker logs relay</code></pre>
+<p>Open <a href="http://localhost:8480">http://localhost:8480</a>, sign in, and choose a password of your own under Settings.</p>
+
+<h2 id="cluster">3. Add a cluster</h2>
+<p>Choose <b>Add cluster</b>, give it a name and enter the address of a NATS server, such as <code>nats://nats.example.com:4222</code>. <b>Test connection</b> tells what the address and the credentials allow before you save.</p>
+<p class="note">Inside a container, <code>localhost</code> is the container. For a NATS server on your own computer use <code>nats://host.docker.internal:4222</code>. With Docker Engine on Linux, also add <code>--add-host=host.docker.internal:host-gateway</code> to the command above, and let NATS listen on an address that containers can reach.</p>
+
+<h2 id="compose">With a NATS server, by Docker Compose</h2>
+<p>This starts Relay and a NATS server with JetStream to try it on. Save it as <code>compose.yaml</code>:</p>
+<pre><code>services:
+  relay:
+    image: levyks/nats-relay:0.1
+    ports:
+      - "127.0.0.1:8480:8480"
+    environment:
+      RELAY_INSECURE_COOKIES: "1"
+    volumes:
+      - relay-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  nats:
+    image: nats:2.15-alpine
+    command: ["--jetstream", "--store_dir=/data", "--http_port=8222"]
+    volumes:
+      - nats-data:/data
+    restart: unless-stopped
+
+volumes:
+  relay-data:
+  nats-data:</code></pre>
+<pre><code>docker compose up -d
+docker compose logs relay</code></pre>
+<p>Sign in as above and add a cluster with these values:</p>
+<div class="table"><table>
+<tr><th>Field</th><th>Value</th></tr>
+<tr><td>Server addresses</td><td><code>nats://nats:4222</code></td></tr>
+<tr><td>Monitoring addresses, under More</td><td><code>http://nats:8222</code></td></tr>
+</table></div>
+<p>Without the monitoring address Relay still works, but has no figures about the server and its connections.</p>

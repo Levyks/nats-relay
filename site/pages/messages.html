@@ -1,0 +1,16 @@
+<p>Relay finds out by itself whether a body is JSON, text or bytes. <b>How it was read</b> beside each message shows what it decided and why, and <b>Hex</b> shows the bytes.</p>
+
+<h2 id="protobuf">Protobuf</h2>
+<p>Protobuf messages do not say their own type, so Relay needs two things:</p>
+<ol>
+<li><b>Your <code>.proto</code> files.</b> Add them under Schemas, with the path that other files import them by, such as <code>shop/v1/orders.proto</code>.</li>
+<li><b>A decode profile</b> that says which subjects carry which type, such as <code>orders.created</code> and <code>shop.v1.Order</code>. The first profile that fits is used.</li>
+</ol>
+<p>From then on, stored messages, live messages and keys on those subjects are shown decoded.</p>
+
+<h2 id="calls">Remote calls</h2>
+<p>If your services call each other over NATS, a decode profile can describe how: which part of the subject names the service and the method, and which headers carry the call id, the status and the order of frames. The RPC inspector then puts requests, replies and streams of frames together into calls, and points out missing frames and errors.</p>
+<p>Calls are recorded only while the page is open. They stay in memory and are for you only.</p>
+
+<h2 id="lab">Sending</h2>
+<p>The Message lab publishes a message or sends a request, with headers, as text, hex, Base64 or Protobuf written as JSON. It can wait for a stream to confirm that the message was stored. <b>Copy as nats CLI</b> gives the same as a command for bash or PowerShell.</p>

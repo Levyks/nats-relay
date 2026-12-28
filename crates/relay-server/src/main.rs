@@ -10,6 +10,7 @@ use std::time::Duration;
 
 const USAGE: &str =
     "relay-server [--listen ADDRESS] [--data FOLDER] [--public-url URL] [--insecure-cookies]
+relay-server health      asks the server of RELAY_LISTEN whether it runs, for a container
 
 RELAY_LISTEN             where to listen, 127.0.0.1:8480 if not set
 RELAY_DATA               the folder of the database, relay-data if not set
@@ -78,6 +79,39 @@ fn key() -> Result<Option<[u8; 32]>, String> {
     Ok(Some(key))
 }
 
+/// Whether the server of these settings answers, for the health check of a container
+/// without a shell.
+fn healthy() -> Result<(), String> {
+    use std::io::{Read as _, Write as _};
+    let listen = variable("RELAY_LISTEN").unwrap_or_else(|| "127.0.0.1:8480".into());
+    let port = listen.rsplit(':').next().unwrap_or_default();
+    // A server that listens everywhere is asked on this computer.
+    let everywhere = listen.starts_with("0.0.0.0:") || listen.starts_with("[::]:");
+    let address = if everywhere {
+        format!("127.0.0.1:{port}")
+    } else {
+        listen.clone()
+    };
+    let asked = || -> std::io::Result<String> {
+        let wait = Some(Duration::from_secs(3));
+        let mut stream = std::net::TcpStream::connect(&address)?;
+        stream.set_read_timeout(wait)?;
+        stream.set_write_timeout(wait)?;
+        write!(
+            stream,
+            "GET /healthz HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+        )?;
+        let mut said = String::new();
+        stream.take(4096).read_to_string(&mut said)?;
+        Ok(said)
+    };
+    match asked() {
+        Ok(said) if said.starts_with("HTTP/1.1 200 ") => Ok(()),
+        Ok(_) => Err(format!("{address} answered, but not that it is well")),
+        Err(error) => Err(format!("{address}: {error}")),
+    }
+}
+
 /// Ctrl+C, or the signal that stops a service or a container.
 async fn stopped() {
     let interrupted = tokio::signal::ctrl_c();
@@ -143,6 +177,15 @@ async fn run(settings: Settings) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("health") {
+        return match healthy() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let filter =
         tracing_subscriber::EnvFilter::try_from_env("RELAY_LOG").unwrap_or_else(|_| "info".into());
     tracing_subscriber::fmt()

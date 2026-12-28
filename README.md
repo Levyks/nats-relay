@@ -1,34 +1,40 @@
 # Relay
 
-A console for [NATS](https://nats.io): clusters, streams, consumers, messages and keys, on the desktop and in the browser. In development.
+A console for [NATS](https://nats.io): clusters, streams, consumers, messages and keys, in the browser and on the desktop.
 
-## The web console
+**[Documentation](https://levyks.github.io/nats-relay/)** · [Docker Hub](https://hub.docker.com/r/levyks/nats-relay)
 
-```sh
-cargo xtask web                      # builds the screens into dist/web
-cargo run --release -p relay-server  # serves them on http://127.0.0.1:8480
-```
+![The overview of a cluster in Relay](site/static/img/overview-light.webp)
 
-A release build of the server holds the files; build it after `cargo xtask web`.
-
-The first start makes the user `admin`, with the password of `RELAY_ADMIN_PASSWORD` or else a random one that is written to the log once. To sign in over plain HTTP set `RELAY_INSECURE_COOKIES=1`; behind a proxy with TLS set `RELAY_PUBLIC_URL` instead. `relay-server --help` lists the settings, and the `Dockerfile` says how to build an image.
-
-### Behind a reverse proxy
+## Try it
 
 ```sh
-RELAY_PUBLIC_URL=https://relay.example.com   # the address people type
-RELAY_TRUSTED_PROXIES=127.0.0.1,10.0.0.0/8   # who is believed about the caller
+docker run -d --name relay -p 127.0.0.1:8480:8480 -v relay-data:/data \
+  -e RELAY_INSECURE_COOKIES=1 levyks/nats-relay
+docker logs relay   # shows the password of the user "admin", once
 ```
 
-`RELAY_PUBLIC_URL` is what the `Origin` of a request has to name. Without `RELAY_TRUSTED_PROXIES` every caller has the address of the proxy, so all of them share the limit on password guesses and the audit log names the proxy. With it, and only for a connection that comes from a listed address or network, the client is the rightmost address of `X-Forwarded-For` that is not itself listed. List your proxies and nothing wider: whoever connects from a listed address can claim any client address. The proxy has to append to the header, as nginx does with:
+Open <http://localhost:8480>, sign in and add the address of a NATS server. To get a NATS server along with it, use [compose.yaml](compose.yaml): `docker compose up -d`.
 
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:8480;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-}
+`RELAY_INSECURE_COOKIES=1` allows signing in over plain HTTP and is for your own computer. For a server with HTTPS read [Run a server](https://levyks.github.io/nats-relay/server.html).
+
+## What it does
+
+- Shows servers, connections, rates and what needs attention, such as a consumer at its ack limit.
+- Searches the messages of streams without acknowledging anything, and shows JSON, text, Protobuf and hex.
+- Says who would get a message on a subject.
+- Manages streams, consumers and Key-Value buckets, and compares revisions of a key.
+- Watches live messages, sends messages and requests, and puts remote calls back together.
+- Gives each user rights for each cluster, and keeps an audit log.
+
+## Build it
+
+```sh
+cargo xtask web                                             # the screens, into dist/web
+cargo run --release -p relay-server -- --insecure-cookies   # on http://127.0.0.1:8480
+cargo run --release -p relay-desktop                        # or in a window of its own
 ```
+
+This needs Rust 1.92, a C compiler and `rustup target add wasm32-unknown-unknown`. `docker build -t nats-relay .` needs only Docker. [docs/architecture.md](docs/architecture.md) explains the parts.
+
+Relay is young: version 0.1. It is an independent project and not part of the NATS project.

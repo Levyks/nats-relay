@@ -15,14 +15,14 @@ An open source console for NATS, as a desktop application and as a web server. R
 
 ## The user interface
 
-It is built with sagui, a Rust GUI library. Do not guess its API: it is young, and what you remember is wrong. Its folder is `../libs/sagui/.claude/worktrees/relay-0.6`, **read-only for you**. Read `crates/sagui/docs/ai-agents.md` there first and then the guides it names.
+It is built with sagui, a Rust GUI library. Do not guess its API: it is young, and what you remember is wrong. It is an ordinary dependency from crates.io: read `docs/ai-agents.md` in the folder of the `sagui` crate that cargo downloaded (`cargo metadata` names it), and then the guides it names.
 
 Something missing or broken in sagui: do not work around it silently and do not change sagui. Write it in your report with a small example.
 
 ## Building
 
 - `cargo check -p <crate>`, `cargo test -p <crate>`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all`.
-- Other builds run on this computer: set `CARGO_BUILD_JOBS=3`.
-- A changed migration: add `V2__name.sql` in `crates/relay-backend/migrations`, never edit one that is on `main`, then run `queria generate` in `crates/relay-backend` (`<main checkout>/.tools/bin/queria.exe`).
+- A changed migration: add `V2__name.sql` in `crates/relay-backend/migrations`, never edit one that is on `main`, then run `queria generate` in `crates/relay-backend` (`cargo install queria-cli`).
 - Tests that need a server run only when `RELAY_TEST_NATS_SERVER` holds the path of a `nats-server` program, which they start themselves on a free port with a temporary folder. Without it they say so and pass.
-- Do not open windows on the desktop, download programs, push, or touch other folders.
+- Do not open windows on the desktop, download programs or push without being asked.
+- `docker build -t nats-relay .` builds the image. The website is in `site/`: `python site/build.py` writes it to `site/out`, and a push to `main` publishes it.
