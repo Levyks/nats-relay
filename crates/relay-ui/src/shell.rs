@@ -199,18 +199,15 @@ fn items(relay: Relay) -> Vec<NavItem> {
     let calls = nav_route(to(Page::Calls(None)), n.calls)
         .icon(icons::ARROW_RIGHT_LEFT)
         .covers(under!(Page::Calls(_)));
-    let mut inspection = Vec::from_iter(reads.then_some(calls));
-    inspection.extend([
+    let mut tools = Vec::from_iter(reads.then_some(calls));
+    tools.extend([
+        nav_route(to(Page::Lab), n.lab).icon(icons::SQUARE_TERMINAL),
         nav_route(to(Page::Schemas(None)), n.schemas)
             .icon(icons::FILE_CODE)
             .covers(under!(Page::Schemas(_))),
         nav_route(to(Page::Profiles), n.profiles).icon(icons::WORKFLOW),
     ]);
-    items.extend(nav_section(n.inspection, inspection));
-    items.extend(nav_section(
-        n.tools,
-        [nav_route(to(Page::Lab), n.lab).icon(icons::SQUARE_TERMINAL)],
-    ));
+    items.extend(nav_section(n.tools, tools));
     items
 }
 
@@ -223,7 +220,6 @@ fn sidebar(relay: Relay) -> impl View {
             |theme: Theme| {
                 theme.configure(|t| {
                     t.container.padding = 16.0;
-                    t.metrics.row_height -= 2.0;
                     t.floating.padding -= 6.0;
                     t.row.padding_x -= 4.0;
                 })
@@ -256,7 +252,6 @@ fn sidebar(relay: Relay) -> impl View {
         |theme: Theme| {
             theme.configure(|t| {
                 t.container.padding = 0.0;
-                t.metrics.row_height += 2.0;
                 t.floating.padding += 6.0;
                 t.row.padding_x += 4.0;
             })
