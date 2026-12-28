@@ -16,9 +16,9 @@ consumer = "Consumer {stream} / {name}"
 bucket = "Bucket {name}"
 
 [trouble]
-ack_limit = "Há {limit} mensagens sem confirmação, que é o limite. O NATS não entrega mais nada até que algumas sejam confirmadas."
+ack_limit = { one = "Há {count} mensagem sem confirmação, que é o limite. O NATS não entrega mais nada até que ela seja confirmada.", other = "Há {count} mensagens sem confirmação, que é o limite. O NATS não entrega mais nada até que algumas sejam confirmadas." }
 backlog = "As mensagens pendentes cresceram durante todo o tempo observado pelo Relay: {pending} agora, cerca de {rate} a mais por segundo."
-replica_behind = "A réplica em {server} está {lag} operações atrasada."
+replica_behind = { one = "A réplica em {server} está {count} operação atrasada.", other = "A réplica em {server} está {count} operações atrasada." }
 replica_offline = "A réplica em {server} está fora do ar."
 no_leader = "Não há líder, então nada é aceito até que um seja eleito."
 storage = "O armazenamento está {percent}% cheio: {used} de {limit}."

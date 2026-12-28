@@ -27,13 +27,13 @@ paused = "Paused"
 redelivering = "Redelivering"
 
 [note]
-at_limit = "Delivery is suspended: {count} messages are delivered and not acknowledged, which is the limit."
+at_limit = { one = "Delivery is suspended: {count} message is delivered and not acknowledged, which is the limit.", other = "Delivery is suspended: {count} messages are delivered and not acknowledged, which is the limit." }
 at_limit_guess = "The application may be slow, failing, or not acknowledging."
 unbound = "This is a push consumer and nobody is subscribed to {subject}."
 unbound_guess = "The application may be stopped, or subscribed to another subject."
 paused = "Paused until {time}. Nothing is delivered until then."
 no_leader = "No server leads this consumer. It delivers nothing until one is elected."
-redelivering = "{count} messages were delivered more than once."
+redelivering = { one = "{count} message was delivered more than once.", other = "{count} messages were delivered more than once." }
 redelivering_guess = "The application may be rejecting them, or acknowledging after the ack wait."
 guess = "Possible explanation"
 

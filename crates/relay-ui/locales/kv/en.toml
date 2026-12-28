@@ -31,8 +31,8 @@ search_hint = "Part of a key, or a.*.b, a.>"
 as_tree = "Tree by ."
 show_deleted = "Show deleted"
 watch = "Watch"
-watching = "Watching: {count} changes seen"
-watch_dropped = "{count} changes came too fast and were left out. Reload the list."
+watching = { one = "Watching: {count} change seen", other = "Watching: {count} changes seen" }
+watch_dropped = { one = "{count} change came too fast and was left out. Reload the list.", other = "{count} changes came too fast and were left out. Reload the list." }
 watch_ended = "Watching stopped: {error}"
 reload_list = "Reload list"
 keys = "Keys"

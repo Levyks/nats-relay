@@ -11,7 +11,7 @@ about = "Sobre"
 none = "Ainda não há eventos."
 filtered = "Nenhum evento com esta gravidade."
 failed = "Não foi possível ler os eventos"
-lost = "{count} eventos ficaram de fora: chegaram mais rápido do que a tela recebeu."
+lost = { one = "{count} evento ficou de fora: chegou mais rápido do que a tela recebeu.", other = "{count} eventos ficaram de fora: chegaram mais rápido do que a tela recebeu." }
 detail = "Evento"
 kind = "Tipo"
 pick = "Escolha um evento para ver tudo."

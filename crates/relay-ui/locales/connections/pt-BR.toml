@@ -25,7 +25,7 @@ none = "Nenhuma conexão corresponde."
 range = "{from} a {to} de {total}"
 previous = "Anterior"
 next = "Próxima"
-unseen = "O Relay não olhou {count} conexões: a busca ou esta ordem param em um limite. Escolha um servidor para reduzir."
+unseen = { one = "O Relay não olhou {count} conexão: a busca ou esta ordem param em um limite. Escolha um servidor para reduzir.", other = "O Relay não olhou {count} conexões: a busca ou esta ordem param em um limite. Escolha um servidor para reduzir." }
 
 [one]
 all = "Conexões"

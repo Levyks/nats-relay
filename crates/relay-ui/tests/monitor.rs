@@ -94,6 +94,26 @@ fn event(id: u64, severity: Severity, summary: &str) -> Event {
     }
 }
 
+/// About the consumer `billing`, always the same one.
+fn problem(what: Trouble) -> Problem {
+    Problem {
+        severity: Severity::Danger,
+        about: Subject::Consumer {
+            stream: "ORDERS".into(),
+            name: "billing".into(),
+        },
+        what,
+        since: Time(0),
+    }
+}
+
+fn behind(lag: u64) -> Trouble {
+    Trouble::ReplicaBehind {
+        server: "n2".into(),
+        lag,
+    }
+}
+
 fn backend() -> Fake {
     signed_in()
         .on::<OverviewGet>(|_| {
@@ -104,15 +124,7 @@ fn backend() -> Fake {
                 streams: Some(2),
                 consumers: Some(3),
                 messages: Some(12345),
-                problems: vec![Problem {
-                    severity: Severity::Danger,
-                    about: Subject::Consumer {
-                        stream: "ORDERS".into(),
-                        name: "billing".into(),
-                    },
-                    what: Trouble::AckLimit { limit: 1000 },
-                    since: Time(0),
-                }],
+                problems: vec![problem(Trouble::AckLimit { limit: 1000 })],
             }))
         })
         .on::<RateHistory>(|_| {
@@ -237,6 +249,32 @@ fn the_overview_says_what_is_missing_and_what_is_wrong() {
         relay.router.current(),
         Route::Cluster(C, Page::Consumer("ORDERS".into(), "billing".into()))
     );
+}
+
+#[test]
+fn a_consumer_with_several_problems_counts_once() {
+    let fake = backend().on::<OverviewGet>(|_| {
+        Ok(partial(Overview {
+            servers: Vec::new(),
+            connections: 0,
+            subscriptions: 0,
+            streams: Some(2),
+            consumers: Some(3),
+            messages: Some(0),
+            problems: vec![
+                problem(Trouble::AckLimit { limit: 1 }),
+                problem(behind(1)),
+                problem(behind(2000)),
+            ],
+        }))
+    });
+    let (_, mut ui) = open(&fake, Route::Cluster(C, Page::Overview), 1280);
+    ui.run_tasks();
+    ui.expect_text("1 needs attention");
+    ui.by_text("Its replica on n2 is 1 operation behind.")
+        .expect_count(1);
+    ui.by_text("Its replica on n2 is 2,000 operations behind.")
+        .expect_count(1);
 }
 
 #[test]

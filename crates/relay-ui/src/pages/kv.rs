@@ -700,18 +700,20 @@ fn key_list(place: Place) -> impl View {
         .spacing(12.0),
         show(
             watching,
-            text(move || translations().watching(changes).get())
+            text(move || translations().watching(sagui_i18n::grouped(changes)).get())
                 .caption()
                 .muted()
         ),
         show(
             move || dropped.get() > 0,
-            info_bar(move || translations().watch_dropped(dropped).get())
-                .warning()
-                .action(button(t.reload_list).on_click(move || {
-                    dropped.set(0);
-                    first.refresh();
-                }))
+            info_bar(move || translations()
+                .watch_dropped(sagui_i18n::grouped(dropped))
+                .get())
+            .warning()
+            .action(button(t.reload_list).on_click(move || {
+                dropped.set(0);
+                first.refresh();
+            }))
         ),
         listener,
     ]

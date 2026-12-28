@@ -166,7 +166,7 @@ pub(crate) fn screen(relay: Relay, cluster: ClusterId) -> impl View {
             interrupted(broken),
             show(
                 move || lost.get() > 0,
-                info_bar(move || t.lost(parts::count(relay, lost.get())).get()).warning(),
+                info_bar(move || t.lost(sagui_i18n::grouped(lost.get())).get()).warning(),
             ),
             card(inset(list)).padding(Insets::uniform(0.0)),
             show(

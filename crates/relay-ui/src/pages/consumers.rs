@@ -283,14 +283,14 @@ struct Note {
     guess: Option<String>,
 }
 
-fn notes(relay: Relay, c: &Consumer) -> Vec<Note> {
+fn notes(c: &Consumer) -> Vec<Note> {
     let t = translations().note;
     troubles(c)
         .into_iter()
         .map(|trouble| {
             let (fact, guess) = match trouble {
                 Trouble::AtLimit => (
-                    t.at_limit(count(relay, c.ack_pending)).get(),
+                    t.at_limit(sagui_i18n::grouped(c.ack_pending)).get(),
                     Some(t.at_limit_guess.get()),
                 ),
                 Trouble::Unbound => (
@@ -305,7 +305,7 @@ fn notes(relay: Relay, c: &Consumer) -> Vec<Note> {
                 ),
                 Trouble::NoLeader => (t.no_leader.get(), None),
                 Trouble::Redelivering => (
-                    t.redelivering(count(relay, c.redelivered)).get(),
+                    t.redelivering(sagui_i18n::grouped(c.redelivered)).get(),
                     Some(t.redelivering_guess.get()),
                 ),
                 Trouble::None => (String::new(), None),
@@ -482,7 +482,7 @@ fn whole(one: One, trend: RwSignal<Vec<f64>>) -> impl View {
         )
     };
     let troubles = dyn_view(
-        move || consumer.with(|c| c.as_ref().map(|c| notes(relay, c)).unwrap_or_default()),
+        move || consumer.with(|c| c.as_ref().map(notes).unwrap_or_default()),
         |all: &Vec<Note>| {
             let bars: Vec<_> = all
                 .iter()

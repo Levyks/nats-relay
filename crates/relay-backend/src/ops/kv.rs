@@ -300,13 +300,30 @@ async fn read_subjects(
         if pending == 0 {
             return Ok(found);
         }
-        let fetch = consumer.fetch().max_messages(pending).expires(PATIENCE);
-        let mut messages = fetch.messages().await.map_err(nats)?;
-        while let Some(message) = messages.next().await {
-            found.push(message.map_err(nats)?);
-            if found.len() == pending {
-                break;
+        // In a cluster the server Relay is connected to may hear of the new consumer
+        // only after the answer that made it, and says "no responders" (503) until
+        // then. The client gives that no type of its own, so every error before the
+        // first message is tried again, for less than a second.
+        let mut wait = Duration::from_millis(10);
+        'again: loop {
+            let fetch = consumer.fetch().max_messages(pending).expires(PATIENCE);
+            let mut messages = fetch.messages().await.map_err(nats)?;
+            while let Some(message) = messages.next().await {
+                match message {
+                    Ok(message) => found.push(message),
+                    Err(error) if found.is_empty() && wait < Duration::from_millis(600) => {
+                        tracing::debug!(%error, "reading again");
+                        tokio::time::sleep(wait).await;
+                        wait *= 2;
+                        continue 'again;
+                    }
+                    Err(error) => return Err(nats(error)),
+                }
+                if found.len() == pending {
+                    break;
+                }
             }
+            break;
         }
         Ok(found)
     }

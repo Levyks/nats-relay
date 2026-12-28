@@ -8,7 +8,7 @@ clear = "Clear"
 profiles = "Decode profiles"
 recording = "Recording"
 notice = "Recording subscribes to the subjects of the profiles. That counts as listening: a request there with nobody to answer no longer fails at once, it waits. Recording stops when you leave this page. Calls stay in memory, for you only."
-dropped = "{count} updates came too fast to show. The list may be behind; reload the page to read it again."
+dropped = { one = "{count} update came too fast to show. The list may be behind; reload the page to read it again.", other = "{count} updates came too fast to show. The list may be behind; reload the page to read it again." }
 ended = "Recording stopped"
 calls = "Calls"
 filter = "Filter by method, subject, caller or id"

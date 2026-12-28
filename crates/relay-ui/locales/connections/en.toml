@@ -25,7 +25,7 @@ none = "No connection matches."
 range = "{from} to {to} of {total}"
 previous = "Previous"
 next = "Next"
-unseen = "Relay did not look at {count} connections: a search or this order stops at a limit. Choose a server to narrow it."
+unseen = { one = "Relay did not look at {count} connection: a search or this order stops at a limit. Choose a server to narrow it.", other = "Relay did not look at {count} connections: a search or this order stops at a limit. Choose a server to narrow it." }
 
 [one]
 all = "Connections"

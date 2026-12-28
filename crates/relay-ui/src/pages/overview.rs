@@ -8,6 +8,7 @@ use relay_api::{ClusterId, Listen, LiveEvent};
 use sagui::prelude::*;
 use sagui_charts::{line_chart, sparkline};
 use sagui_icons as icons;
+use std::collections::HashSet;
 use std::time::Duration;
 
 sagui_i18n::load! {
@@ -175,8 +176,12 @@ fn cards(
         let n = overview.with(|o| {
             o.as_ref().map_or(0, |o| {
                 use relay_api::monitor::Subject::Consumer;
-                let about = o.problems.iter().map(|p| &p.about);
-                about.filter(|a| matches!(a, Consumer { .. })).count()
+                // One consumer can have several problems.
+                let about = o.problems.iter().filter_map(|p| match &p.about {
+                    Consumer { stream, name } => Some((stream, name)),
+                    _ => None,
+                });
+                about.collect::<HashSet<_>>().len()
             })
         });
         if n > 0 {

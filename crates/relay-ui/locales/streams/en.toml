@@ -137,6 +137,6 @@ go = "Purge"
 
 [delete]
 title = "Delete stream"
-text = "The stream, its {count} messages and its consumers are removed. This cannot be undone."
+text = { one = "The stream, its {count} message and its consumers are removed. This cannot be undone.", other = "The stream, its {count} messages and its consumers are removed. This cannot be undone." }
 type_name = "Type the name of the stream to confirm"
 go = "Delete stream"

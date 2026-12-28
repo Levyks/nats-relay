@@ -156,16 +156,18 @@ pub(crate) fn about_link(relay: Relay, cluster: ClusterId, subject: &Subject) ->
 pub(crate) fn trouble(relay: Relay, problem: &Problem) -> String {
     let t = translations().trouble;
     match &problem.what {
-        Trouble::AckLimit { limit } => t.ack_limit(count(relay, (*limit).max(0) as u64)).get(),
+        Trouble::AckLimit { limit } => t
+            .ack_limit(sagui_i18n::grouped((*limit).max(0) as u64))
+            .get(),
         Trouble::BacklogGrowing {
             pending,
             per_second,
         } => t
             .backlog(count(relay, *pending), number(relay, *per_second, 1))
             .get(),
-        Trouble::ReplicaBehind { server, lag } => {
-            t.replica_behind(server.clone(), count(relay, *lag)).get()
-        }
+        Trouble::ReplicaBehind { server, lag } => t
+            .replica_behind(sagui_i18n::grouped(*lag), server.clone())
+            .get(),
         Trouble::ReplicaOffline { server } => t.replica_offline(server.clone()).get(),
         Trouble::NoLeader => t.no_leader.get().to_string(),
         Trouble::StorageAlmostFull { used, limit } => {

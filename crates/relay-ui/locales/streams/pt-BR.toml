@@ -137,6 +137,6 @@ go = "Expurgar"
 
 [delete]
 title = "Excluir stream"
-text = "O stream, suas {count} mensagens e seus consumers são removidos. Não há como desfazer."
+text = { one = "O stream, sua {count} mensagem e seus consumers são removidos. Não há como desfazer.", other = "O stream, suas {count} mensagens e seus consumers são removidos. Não há como desfazer." }
 type_name = "Digite o nome do stream para confirmar"
 go = "Excluir stream"

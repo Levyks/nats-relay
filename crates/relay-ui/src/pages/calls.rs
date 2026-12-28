@@ -228,7 +228,7 @@ fn notices(screen: Screen) -> impl View {
             move || dropped.get(),
             |&count| match count {
                 0 => col![].boxed(),
-                count => info_bar(translations().page.dropped(count))
+                count => info_bar(translations().page.dropped(sagui_i18n::grouped(count)))
                     .warning()
                     .boxed(),
             },

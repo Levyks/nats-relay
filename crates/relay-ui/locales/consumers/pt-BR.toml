@@ -27,13 +27,13 @@ paused = "Pausado"
 redelivering = "Reentregando"
 
 [note]
-at_limit = "A entrega está suspensa: {count} mensagens entregues e sem ack, que é o limite."
+at_limit = { one = "A entrega está suspensa: {count} mensagem entregue e sem ack, que é o limite.", other = "A entrega está suspensa: {count} mensagens entregues e sem ack, que é o limite." }
 at_limit_guess = "A aplicação pode estar lenta, falhando, ou sem enviar ack."
 unbound = "Este é um consumer push e ninguém está inscrito em {subject}."
 unbound_guess = "A aplicação pode estar parada, ou inscrita em outro subject."
 paused = "Pausado até {time}. Nada é entregue até lá."
 no_leader = "Nenhum servidor lidera este consumer. Ele não entrega nada até eleger um."
-redelivering = "{count} mensagens foram entregues mais de uma vez."
+redelivering = { one = "{count} mensagem foi entregue mais de uma vez.", other = "{count} mensagens foram entregues mais de uma vez." }
 redelivering_guess = "A aplicação pode estar rejeitando, ou enviando o ack depois do prazo."
 guess = "Explicação possível"
 

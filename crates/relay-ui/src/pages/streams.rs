@@ -618,7 +618,7 @@ fn remove(
         typed.set(String::new());
         let messages = stream.with_untracked(|s| s.as_ref().map_or(0, |s| s.messages));
         col![
-            text(t.text(count(relay, messages)).get()).wrap(),
+            text(t.text(sagui_i18n::grouped(messages)).get()).wrap(),
             text(name.get_untracked()).bold().monospace().wrap(),
             text_input(typed).label(t.type_name),
         ]

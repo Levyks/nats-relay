@@ -194,7 +194,7 @@ pub(crate) fn list(relay: Relay, cluster: ClusterId, server: Option<String>) -> 
             parts::partial(move || names.with(|n| n.len() - 1), move || missing.get(),),
             show(
                 move || unseen.get() > 0,
-                info_bar(move || t.unseen(parts::count(relay, unseen.get())).get()).warning(),
+                info_bar(move || t.unseen(sagui_i18n::grouped(unseen.get())).get()).warning(),
             ),
             steady(
                 data,

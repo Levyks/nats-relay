@@ -11,7 +11,7 @@ about = "About"
 none = "No events yet."
 filtered = "No event of this severity."
 failed = "Events could not be read"
-lost = "{count} events were left out: they came faster than the screen took them."
+lost = { one = "{count} event was left out: it came faster than the screen took it.", other = "{count} events were left out: they came faster than the screen took them." }
 detail = "Event"
 kind = "Kind"
 pick = "Choose an event to see all of it."

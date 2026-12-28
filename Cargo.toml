@@ -15,11 +15,11 @@ relay-backend = { path = "crates/relay-backend" }
 relay-decode = { path = "crates/relay-decode" }
 relay-ui = { path = "crates/relay-ui" }
 
-sagui = { version = "0.6.3", default-features = false, features = ["icons", "locale-en", "locale-pt-br"] }
-sagui-icons = "0.6.3"
-sagui-charts = "0.6.3"
-sagui-extras = "0.6.3"
-sagui-i18n = "0.6.3"
+sagui = { version = "0.6.4", default-features = false, features = ["icons", "locale-en", "locale-pt-br"] }
+sagui-icons = "0.6.4"
+sagui-charts = "0.6.4"
+sagui-extras = "0.6.4"
+sagui-i18n = "0.6.4"
 
 async-nats = "0.53"
 base64 = "0.22"

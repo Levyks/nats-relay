@@ -16,9 +16,9 @@ consumer = "Consumer {stream} / {name}"
 bucket = "Bucket {name}"
 
 [trouble]
-ack_limit = "It has {limit} unacknowledged messages, which is its limit. NATS delivers nothing more until some are acknowledged."
+ack_limit = { one = "It has {count} unacknowledged message, which is its limit. NATS delivers nothing more until it is acknowledged.", other = "It has {count} unacknowledged messages, which is its limit. NATS delivers nothing more until some are acknowledged." }
 backlog = "Its pending messages grew the whole time Relay looked: {pending} now, about {rate} more each second."
-replica_behind = "Its replica on {server} is {lag} operations behind."
+replica_behind = { one = "Its replica on {server} is {count} operation behind.", other = "Its replica on {server} is {count} operations behind." }
 replica_offline = "Its replica on {server} is offline."
 no_leader = "It has no leader, so it accepts nothing until one is elected."
 storage = "Storage is {percent}% full: {used} of {limit}."

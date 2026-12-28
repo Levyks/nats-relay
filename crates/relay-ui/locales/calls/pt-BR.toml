@@ -8,7 +8,7 @@ clear = "Limpar"
 profiles = "Perfis de decodificação"
 recording = "Gravando"
 notice = "Gravar assina os subjects dos perfis. Isso conta como escuta: uma requisição ali sem ninguém para responder não falha mais na hora, ela espera. A gravação para quando você sai desta página. As chamadas ficam na memória, só para você."
-dropped = "{count} atualizações vieram rápido demais para mostrar. A lista pode estar atrasada; recarregue a página para lê-la de novo."
+dropped = { one = "{count} atualização veio rápido demais para mostrar. A lista pode estar atrasada; recarregue a página para lê-la de novo.", other = "{count} atualizações vieram rápido demais para mostrar. A lista pode estar atrasada; recarregue a página para lê-la de novo." }
 ended = "A gravação parou"
 calls = "Chamadas"
 filter = "Filtrar por método, subject, chamador ou id"
