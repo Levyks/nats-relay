@@ -52,7 +52,7 @@ pub const TOKEN_RIGHTS: Rights = Rights::WRITE;
 pub const TOKEN_DAYS: u32 = 365;
 
 /// All that a token may ask; everything else is refused, whatever rights it has. This is
-/// also the documented API: `tests/api.rs` of the server keeps an example of each.
+/// also the documented API: `site/api.json` has an example of each, which a test compares.
 pub const TOKEN_QUESTIONS: &[&str] = &[
     "ClusterList",
     "OverviewGet",

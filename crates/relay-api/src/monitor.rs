@@ -122,6 +122,43 @@ pub enum Trouble {
     },
 }
 
+impl Subject {
+    /// Its kind and name in English.
+    pub fn english(&self) -> String {
+        match self {
+            Subject::Cluster => "The cluster".to_owned(),
+            Subject::Server { name, .. } => format!("Server {name}"),
+            Subject::Connection { name, cid, .. } => format!("Connection {name} ({cid})"),
+            Subject::Stream { name } => format!("Stream {name}"),
+            Subject::Consumer { stream, name } => format!("Consumer {name} of {stream}"),
+            Subject::Bucket { name } => format!("Bucket {name}"),
+        }
+    }
+}
+
+impl Problem {
+    /// The problem in a line of English, for events and for programs.
+    pub fn english(&self) -> String {
+        let what = match &self.what {
+            Trouble::AckLimit { limit } => format!("reached its limit of {limit} unacknowledged"),
+            Trouble::BacklogGrowing { pending, .. } => {
+                format!("has a growing backlog of {pending} messages")
+            }
+            Trouble::ReplicaBehind { server, lag } => {
+                format!("has a replica on {server} that is {lag} behind")
+            }
+            Trouble::ReplicaOffline { server } => {
+                format!("has a replica on {server} that is offline")
+            }
+            Trouble::NoLeader => "has no leader".into(),
+            Trouble::StorageAlmostFull { .. } => "has almost no storage left".into(),
+            Trouble::SlowConsumer { count } => format!("dropped {count} slow consumers"),
+            Trouble::ServerUnreachable { error } => format!("cannot be reached: {error}"),
+        };
+        format!("{} {what}", self.about.english())
+    }
+}
+
 /// Totals and rates over the whole cluster.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Overview {

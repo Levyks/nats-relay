@@ -5,7 +5,9 @@ mod assets;
 mod ldap;
 mod limit;
 mod live;
+mod mcp;
 mod proxy;
+mod token;
 
 pub use ldap::Ldap;
 pub use proxy::{Network, networks};
@@ -65,6 +67,7 @@ pub struct Server {
     attempts: Arc<Limiter>,
     signing_in: Arc<Semaphore>,
     sockets: Arc<Mutex<HashMap<i64, usize>>>,
+    programs: Arc<token::Programs>,
     stop: watch::Sender<bool>,
 }
 
@@ -82,6 +85,7 @@ impl Server {
             attempts: Arc::default(),
             signing_in: Arc::new(Semaphore::new(SIGNING_IN)),
             sockets: Arc::default(),
+            programs: Arc::default(),
             stop: watch::channel(false).0,
         })
     }
@@ -101,6 +105,7 @@ impl Server {
             .route("/api/sign-out", post(sign_out))
             .route("/api/live", get(listen))
             .route("/api/{name}", post(call))
+            .route("/mcp", post(mcp::post).fallback(mcp::other))
             .fallback(page)
             .layer(middleware::from_fn_with_state(self.clone(), guard))
             .with_state(self.clone())
@@ -182,22 +187,27 @@ fn failed(error: ApiError) -> Response {
 }
 
 /// Before every request: state changes and sockets only from this server's own
-/// pages and as JSON; after it, the headers that keep the page to itself.
+/// pages and as JSON; after it, the headers that keep the page to itself. A program with
+/// a token is no page and names no origin. No page of another site can send one without
+/// asking first, which nobody here answers.
 async fn guard(State(server): State<Server>, request: Request, next: Next) -> Response {
     let changes = !matches!(*request.method(), Method::GET | Method::HEAD);
     let socket = request.uri().path() == "/api/live";
-    let mut response = if (changes || socket) && !same_origin(&server.options, request.headers()) {
-        failed(ApiError::Forbidden(
-            "This request does not come from the pages of this server.".into(),
-        ))
-    } else if changes && !is_json(request.headers()) {
-        refusal(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            &ApiError::Invalid("Send application/json.".into()),
-        )
-    } else {
-        next.run(request).await
-    };
+    let program = token::is_for_programs(request.uri().path(), request.headers())
+        && !request.headers().contains_key(header::ORIGIN);
+    let mut response =
+        if (changes || socket) && !program && !same_origin(&server.options, request.headers()) {
+            failed(ApiError::Forbidden(
+                "This request does not come from the pages of this server.".into(),
+            ))
+        } else if changes && !is_json(request.headers()) {
+            refusal(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                &ApiError::Invalid("Send application/json.".into()),
+            )
+        } else {
+            next.run(request).await
+        };
     let headers = response.headers_mut();
     for (name, value) in [
         (
@@ -423,6 +433,9 @@ async fn call(
     request: Request,
 ) -> Response {
     // Before the body is read: a stranger sends nothing large.
+    if token::has(request.headers()) {
+        return token::call(&server, &name, request).await;
+    }
     let remember = server.remembers(request.headers());
     let (_, who) = match server.caller(request.headers()).await {
         Ok(found) => found,

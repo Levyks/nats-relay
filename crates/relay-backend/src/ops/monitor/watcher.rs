@@ -494,43 +494,16 @@ async fn list_if_due(watch: &Arc<Watch>, nats: &Arc<Nats>) {
     }
 }
 
-/// The problem in a line of English, for the list of events.
-fn words(problem: &Problem) -> String {
-    let of = match &problem.about {
-        Subject::Cluster => "The cluster".to_owned(),
-        Subject::Server { name, .. } => format!("Server {name}"),
-        Subject::Connection { name, cid, .. } => format!("Connection {name} ({cid})"),
-        Subject::Stream { name } => format!("Stream {name}"),
-        Subject::Consumer { stream, name } => format!("Consumer {name} of {stream}"),
-        Subject::Bucket { name } => format!("Bucket {name}"),
-    };
-    let what = match &problem.what {
-        Trouble::AckLimit { limit } => format!("reached its limit of {limit} unacknowledged"),
-        Trouble::BacklogGrowing { pending, .. } => {
-            format!("has a growing backlog of {pending} messages")
-        }
-        Trouble::ReplicaBehind { server, lag } => {
-            format!("has a replica on {server} that is {lag} behind")
-        }
-        Trouble::ReplicaOffline { server } => format!("has a replica on {server} that is offline"),
-        Trouble::NoLeader => "has no leader".into(),
-        Trouble::StorageAlmostFull { .. } => "has almost no storage left".into(),
-        Trouble::SlowConsumer { count } => format!("dropped {count} slow consumers"),
-        Trouble::ServerUnreachable { error } => format!("cannot be reached: {error}"),
-    };
-    format!("{of} {what}")
-}
-
 fn tell(watch: &Watch, (began, ended): (Vec<Problem>, Vec<Problem>)) {
     // The problem goes along, so that a screen can say it in its own language.
     let json = |problem: &Problem| serde_json::to_string(problem).ok();
     for problem in began {
-        let summary = format!("{}.", words(&problem));
+        let summary = format!("{}.", problem.english());
         let (kind, json) = ("relay.problem.began", json(&problem));
         watch.push(problem.severity, problem.about, kind, summary, json, None);
     }
     for problem in ended {
-        let summary = format!("No longer: {}.", words(&problem));
+        let summary = format!("No longer: {}.", problem.english());
         let (kind, json) = ("relay.problem.ended", json(&problem));
         watch.push(Severity::Info, problem.about, kind, summary, json, None);
     }

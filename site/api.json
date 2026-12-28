@@ -1,0 +1,710 @@
+[
+  {
+    "name": "ClusterList",
+    "right": "any",
+    "question": {},
+    "answer": [
+      {
+        "id": 1,
+        "name": "demo",
+        "production": false,
+        "read_only": false,
+        "rights": [
+          "view",
+          "read",
+          "publish",
+          "keys"
+        ],
+        "link": {
+          "state": "connected",
+          "server": "nats-01",
+          "version": "2.15.4",
+          "rtt_us": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "OverviewGet",
+    "right": "view",
+    "question": {
+      "cluster": 1
+    },
+    "answer": {
+      "value": {
+        "servers": [
+          {
+            "id": "NDAGHQJ4SKHGWMTC7LV65PNCDHWQFW6ATBN2FF7DC36KQB3LQLOGI7GT",
+            "name": "nats-01",
+            "version": "2.15.4",
+            "address": "127.0.0.1:15221",
+            "cpu": 1.5,
+            "cores": 16,
+            "memory": 43843584,
+            "connections": 1,
+            "subscriptions": 369,
+            "slow_consumers": 0,
+            "in_msgs": 12474,
+            "out_msgs": 14667,
+            "in_bytes": 875596,
+            "out_bytes": 14424458,
+            "started": 1798381912333,
+            "jetstream": {
+              "memory": 0,
+              "max_memory": 25463678976,
+              "store": 356286853,
+              "max_store": 1099511627776,
+              "streams": 3,
+              "consumers": 3
+            },
+            "meta_leader": true
+          }
+        ],
+        "connections": 7,
+        "subscriptions": 1109,
+        "streams": 5,
+        "consumers": 3,
+        "messages": 3643322,
+        "problems": [
+          {
+            "severity": "danger",
+            "about": {
+              "kind": "consumer",
+              "stream": "ORDERS",
+              "name": "billing"
+            },
+            "what": {
+              "kind": "ack_limit",
+              "limit": 50
+            },
+            "since": 1798484653128
+          }
+        ]
+      },
+      "missing": [],
+      "at": 1798484785251
+    }
+  },
+  {
+    "name": "RateHistory",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "minutes": 5,
+      "points": 5
+    },
+    "answer": [
+      {
+        "at": 1798484678983,
+        "in_msgs": 20.910757672519882,
+        "out_msgs": 6.428039877979644,
+        "in_bytes": 901.032615380323,
+        "out_bytes": 9277.43357728632
+      }
+    ]
+  },
+  {
+    "name": "ServerList",
+    "right": "view",
+    "question": {
+      "cluster": 1
+    },
+    "answer": {
+      "value": [
+        {
+          "id": "NDAGHQJ4SKHGWMTC7LV65PNCDHWQFW6ATBN2FF7DC36KQB3LQLOGI7GT",
+          "name": "nats-01",
+          "version": "2.15.4",
+          "address": "127.0.0.1:15221",
+          "cpu": 1.5,
+          "cores": 16,
+          "memory": 43843584,
+          "connections": 1,
+          "subscriptions": 369,
+          "slow_consumers": 0,
+          "in_msgs": 12474,
+          "out_msgs": 14667,
+          "in_bytes": 875596,
+          "out_bytes": 14424458,
+          "started": 1798381912333,
+          "jetstream": {
+            "memory": 0,
+            "max_memory": 25463678976,
+            "store": 356286853,
+            "max_store": 1099511627776,
+            "streams": 3,
+            "consumers": 3
+          },
+          "meta_leader": true
+        }
+      ],
+      "missing": [],
+      "at": 1798484785262
+    }
+  },
+  {
+    "name": "EventPage",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "before": null,
+      "limit": 20
+    },
+    "answer": [
+      {
+        "id": 12,
+        "at": 1798381930000,
+        "severity": "danger",
+        "about": {
+          "kind": "consumer",
+          "stream": "ORDERS",
+          "name": "billing"
+        },
+        "kind": "relay.problem.began",
+        "summary": "Consumer billing of ORDERS reached its limit of 50 unacknowledged.",
+        "json": null
+      }
+    ]
+  },
+  {
+    "name": "ConnectionList",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "search": "mailer",
+      "server": null,
+      "closed": false,
+      "order": "name",
+      "offset": 0,
+      "limit": 25
+    },
+    "answer": {
+      "value": {
+        "rows": [
+          {
+            "server": "NBE2ZSWBNTZFFQB3FRSOPYZLWWGN4BIYLW7PSH7PO5XWC3PYAFDM65BK",
+            "server_name": "nats-02",
+            "cid": 57,
+            "name": "mailer-01",
+            "ip": "127.0.0.1",
+            "port": 10463,
+            "account": "SHOP",
+            "user": "shop",
+            "lang": "go",
+            "version": "1.51.0",
+            "tls": null,
+            "rtt_us": 503,
+            "started": 1798381927282,
+            "last_activity": 1798484783406,
+            "pending_bytes": 0,
+            "in_msgs": 0,
+            "out_msgs": 279094,
+            "in_bytes": 0,
+            "out_bytes": 7535538,
+            "subscription_count": 1,
+            "subscriptions": [],
+            "closed": null
+          }
+        ],
+        "total": 1,
+        "unseen": 0
+      },
+      "missing": [],
+      "at": 1798484785409
+    }
+  },
+  {
+    "name": "ReachOf",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "subject": "orders.created"
+    },
+    "answer": {
+      "subscriptions": [
+        {
+          "pattern": "orders.>",
+          "queue": "mailers",
+          "server": "nats-02",
+          "server_id": "NBE2ZSWBNTZFFQB3FRSOPYZLWWGN4BIYLW7PSH7PO5XWC3PYAFDM65BK",
+          "cid": 57,
+          "name": "mailer-01"
+        }
+      ],
+      "streams": [
+        [
+          "ORDERS",
+          "orders.>"
+        ]
+      ],
+      "consumers": [
+        [
+          "ORDERS",
+          "billing"
+        ],
+        [
+          "ORDERS",
+          "shipping"
+        ]
+      ],
+      "complete": true
+    }
+  },
+  {
+    "name": "StreamList",
+    "right": "view",
+    "question": {
+      "cluster": 1
+    },
+    "answer": {
+      "rows": [
+        {
+          "config": {
+            "name": "JOBS",
+            "description": "",
+            "subjects": [
+              "jobs.*"
+            ],
+            "retention": "limits",
+            "storage": "file",
+            "discard": "old",
+            "replicas": 1,
+            "max_age_ms": 259200000,
+            "max_bytes": null,
+            "max_messages": null,
+            "max_messages_per_subject": null,
+            "max_message_size": null,
+            "duplicate_window_ms": 120000,
+            "allow_direct": true,
+            "allow_rollup": false,
+            "deny_delete": false,
+            "deny_purge": false
+          },
+          "created": 1798381922904,
+          "messages": 0,
+          "bytes": 0,
+          "first_seq": 0,
+          "last_seq": 0,
+          "first_at": null,
+          "last_at": null,
+          "deleted": 0,
+          "subjects_seen": 0,
+          "consumers": 0,
+          "replicas": [
+            {
+              "server": "nats-02",
+              "leader": true,
+              "current": true,
+              "offline": false,
+              "lag": 0,
+              "active_ms": null
+            }
+          ],
+          "backing": false,
+          "mirror": null,
+          "sources": []
+        }
+      ],
+      "more": false
+    }
+  },
+  {
+    "name": "StreamGet",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "stream": "ORDERS"
+    },
+    "answer": {
+      "config": {
+        "name": "ORDERS",
+        "description": "",
+        "subjects": [
+          "orders.>"
+        ],
+        "retention": "limits",
+        "storage": "file",
+        "discard": "old",
+        "replicas": 3,
+        "max_age_ms": 259200000,
+        "max_bytes": null,
+        "max_messages": null,
+        "max_messages_per_subject": null,
+        "max_message_size": null,
+        "duplicate_window_ms": 120000,
+        "allow_direct": true,
+        "allow_rollup": false,
+        "deny_delete": false,
+        "deny_purge": false
+      },
+      "created": 1798381922510,
+      "messages": 279484,
+      "bytes": 19864348,
+      "first_seq": 1,
+      "last_seq": 279484,
+      "first_at": 1798381926081,
+      "last_at": 1798484783411,
+      "deleted": 0,
+      "subjects_seen": 2,
+      "consumers": 2,
+      "replicas": [
+        {
+          "server": "nats-01",
+          "leader": true,
+          "current": true,
+          "offline": false,
+          "lag": 0,
+          "active_ms": null
+        }
+      ],
+      "backing": false,
+      "mirror": null,
+      "sources": []
+    }
+  },
+  {
+    "name": "ConsumerList",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "stream": "ORDERS"
+    },
+    "answer": {
+      "rows": [
+        {
+          "stream": "ORDERS",
+          "config": {
+            "name": "billing",
+            "description": "",
+            "filters": [],
+            "ack": "explicit",
+            "ack_wait_ms": 30000,
+            "deliver": {
+              "from": "all"
+            },
+            "max_ack_pending": 50,
+            "max_deliver": null,
+            "push_to": null,
+            "queue": null,
+            "inactive_after_ms": null,
+            "replicas": 0
+          },
+          "created": 1798381922991,
+          "pending": 279434,
+          "ack_pending": 50,
+          "redelivered": 0,
+          "waiting": 0,
+          "delivered_seq": 50,
+          "ack_floor_seq": 0,
+          "last_delivered": 1798381927193,
+          "last_ack": null,
+          "push_bound": false,
+          "paused_until": null,
+          "replicas": [
+            {
+              "server": "nats-03",
+              "leader": true,
+              "current": true,
+              "offline": false,
+              "lag": 0,
+              "active_ms": null
+            }
+          ]
+        }
+      ],
+      "more": false
+    }
+  },
+  {
+    "name": "ConsumerGet",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "stream": "ORDERS",
+      "consumer": "billing"
+    },
+    "answer": {
+      "stream": "ORDERS",
+      "config": {
+        "name": "billing",
+        "description": "",
+        "filters": [],
+        "ack": "explicit",
+        "ack_wait_ms": 30000,
+        "deliver": {
+          "from": "all"
+        },
+        "max_ack_pending": 50,
+        "max_deliver": null,
+        "push_to": null,
+        "queue": null,
+        "inactive_after_ms": null,
+        "replicas": 0
+      },
+      "created": 1798381922991,
+      "pending": 279434,
+      "ack_pending": 50,
+      "redelivered": 0,
+      "waiting": 0,
+      "delivered_seq": 50,
+      "ack_floor_seq": 0,
+      "last_delivered": 1798381927193,
+      "last_ack": null,
+      "push_bound": false,
+      "paused_until": null,
+      "replicas": [
+        {
+          "server": "nats-03",
+          "leader": true,
+          "current": true,
+          "offline": false,
+          "lag": 0,
+          "active_ms": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "MessageList",
+    "right": "read",
+    "question": {
+      "cluster": 1,
+      "stream": "ORDERS",
+      "from": {
+        "at": "newest"
+      },
+      "subject": "orders.created",
+      "search": "",
+      "limit": 20,
+      "scan_limit": 10000
+    },
+    "answer": {
+      "rows": [
+        {
+          "seq": 400,
+          "at": 1798381926128,
+          "subject": "orders.created",
+          "size": 80,
+          "preview": "{\"id\": \"400\", \"customer\": \"c-2SnU\", \"total\": 400.5, \"items\": [{\"sku\": \"A-1\", \"count\": 2}]}",
+          "format": "JSON"
+        }
+      ],
+      "scanned": 20,
+      "scanned_bytes": 1600,
+      "next": {
+        "at": "before",
+        "seq": 381
+      }
+    }
+  },
+  {
+    "name": "MessageGet",
+    "right": "read",
+    "question": {
+      "cluster": 1,
+      "stream": "ORDERS",
+      "seq": 5
+    },
+    "answer": {
+      "seq": 5,
+      "at": 1798381926082,
+      "subject": "orders.created",
+      "headers": [],
+      "payload": {
+        "size": 76,
+        "bytes": "eyJpZCI6IjUiLCJjdXN0b21lciI6ImMtaXFTayIsInRvdGFsIjo1LjUsIml0ZW1zIjpbeyJza3UiOiJBLTEiLCJjb3VudCI6Mn1dfQ==",
+        "read": {
+          "as": "json",
+          "text": "{\n  \"id\": \"5\",\n  \"customer\": \"c-iqSk\",\n  \"total\": 5.5,\n  \"items\": [\n    {\n      \"sku\": \"A-1\",\n      \"count\": 2\n    }\n  ]\n}"
+        },
+        "steps": [
+          {
+            "what": "format",
+            "from": "bytes",
+            "result": "JSON"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "BucketList",
+    "right": "view",
+    "question": {
+      "cluster": 1
+    },
+    "answer": [
+      {
+        "config": {
+          "name": "DEVICES",
+          "description": "",
+          "history": 5,
+          "ttl_ms": null,
+          "max_bytes": null,
+          "max_value_size": null,
+          "storage": "file",
+          "replicas": 3
+        },
+        "entries": 32,
+        "bytes": 3312,
+        "replicas": [
+          {
+            "server": "nats-03",
+            "leader": true,
+            "current": true,
+            "offline": false,
+            "lag": 0,
+            "active_ms": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "KeyList",
+    "right": "view",
+    "question": {
+      "cluster": 1,
+      "bucket": "DEVICES",
+      "search": "edge-",
+      "deleted": false,
+      "after": null,
+      "limit": 100
+    },
+    "answer": {
+      "rows": [
+        {
+          "key": "edge-01.config",
+          "revision": 2,
+          "at": 1798381923858,
+          "operation": "put",
+          "size": 48
+        }
+      ],
+      "after": null
+    }
+  },
+  {
+    "name": "KeyHistory",
+    "right": "read",
+    "question": {
+      "cluster": 1,
+      "bucket": "DEVICES",
+      "key": "edge-07.config"
+    },
+    "answer": [
+      {
+        "revision": 14,
+        "at": 1798381924628,
+        "operation": "put",
+        "value": {
+          "size": 48,
+          "bytes": "eyJwb3J0IjoiQ09NMDciLCJiYXVkUmF0ZSI6NTc2MDAsImVuYWJsZWQiOnRydWV9",
+          "read": {
+            "as": "json",
+            "text": "{\n  \"port\": \"COM07\",\n  \"baudRate\": 57600,\n  \"enabled\": true\n}"
+          },
+          "steps": [
+            {
+              "what": "format",
+              "from": "bytes",
+              "result": "JSON"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "Publish",
+    "right": "publish",
+    "question": {
+      "cluster": 1,
+      "draft": {
+        "subject": "jobs.resize",
+        "headers": [
+          [
+            "X-Source",
+            "script"
+          ]
+        ],
+        "body": "{\"image\":42}",
+        "encoding": {
+          "as": "auto"
+        }
+      },
+      "confirm": true
+    },
+    "answer": {
+      "stored": [
+        "JOBS",
+        1
+      ],
+      "duplicate": false,
+      "size": 12
+    }
+  },
+  {
+    "name": "Request",
+    "right": "publish",
+    "question": {
+      "cluster": 1,
+      "draft": {
+        "subject": "shop.price",
+        "headers": [],
+        "body": "{\"item\":\"A-1\"}",
+        "encoding": {
+          "as": "auto"
+        }
+      },
+      "timeout_ms": 2000
+    },
+    "answer": {
+      "took_us": 3770,
+      "subject": "_INBOX.j4aubspNkFrrqqEMvDx5Ey.j4aubspNkFrrqqEMvDxPlQ",
+      "headers": [],
+      "payload": {
+        "size": 14,
+        "bytes": "eyJwcmljZSI6MTIuNX0=",
+        "read": {
+          "as": "json",
+          "text": "{\n  \"price\": 12.5\n}"
+        },
+        "steps": [
+          {
+            "what": "format",
+            "from": "bytes",
+            "result": "JSON"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "KeyPut",
+    "right": "keys",
+    "question": {
+      "cluster": 1,
+      "bucket": "FLAGS",
+      "key": "new.checkout",
+      "value": "eyJlbmFibGVkIjp0cnVlfQ==",
+      "expect": {
+        "if": "anything"
+      }
+    },
+    "answer": 3
+  },
+  {
+    "name": "KeyDelete",
+    "right": "keys",
+    "question": {
+      "cluster": 1,
+      "bucket": "FLAGS",
+      "key": "new.checkout",
+      "expect": {
+        "if": "anything"
+      }
+    },
+    "answer": null
+  }
+]
