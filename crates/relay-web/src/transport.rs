@@ -90,6 +90,13 @@ impl Transport for Web {
         true
     }
 
+    /// That of the page, which the server of Relay brought.
+    fn address(&self) -> String {
+        web_sys::window()
+            .and_then(|window| window.location().origin().ok())
+            .unwrap_or_default()
+    }
+
     /// Without a session the server answers every address with its sign-in page.
     fn signed_out(&self) {
         self.live.close();

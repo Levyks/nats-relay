@@ -20,4 +20,5 @@ pub(crate) mod servers;
 pub(crate) mod settings;
 pub(crate) mod streams;
 pub(crate) mod subjects;
+mod tokens;
 pub(crate) mod users;

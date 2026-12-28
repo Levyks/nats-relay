@@ -1,5 +1,6 @@
 //! What a person chooses for themselves: language, theme and password.
 
+use crate::pages::tokens;
 use crate::{Relay, parts};
 use relay_api::access::ChangePassword;
 use sagui::prelude::*;
@@ -25,6 +26,13 @@ pub(crate) fn screen(relay: Relay) -> impl View {
             })
         };
         cards.push(show(own, password(relay)).boxed());
+    }
+    // Nobody signs in at the desktop, so there is nobody for a token to act for.
+    let signed_in = relay
+        .me
+        .with_untracked(|me| me.as_ref().is_some_and(|me| me.user.is_some()));
+    if signed_in {
+        cards.push(tokens::section(relay).boxed());
     }
     cards.push(about(relay).boxed());
     let title = text(t.title).title();

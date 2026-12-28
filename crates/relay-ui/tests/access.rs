@@ -185,6 +185,7 @@ fn the_audit_log_and_the_settings_fit() {
                 id: 1,
                 at: Time(0),
                 user: "admin".into(),
+                token: None,
                 cluster: "prod".into(),
                 action: "StreamPurge".into(),
                 target: "ORDERS".into(),
