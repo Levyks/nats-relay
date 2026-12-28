@@ -3935,9 +3935,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "sagui"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "489b2f7db38794c9e96530ac910eb37affeb3bc058e0874e6c08480092ae06b5"
+checksum = "c2bbbc08dfb491f59a53ac5888f19e41c5c3282e545a011d2eab0c710cc452df"
 dependencies = [
  "sagui-android",
  "sagui-core",
@@ -3950,9 +3950,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-android"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97d4651dd61330c5388eac5bfdc1fa7c019b7bb185462e546895233facf4907a"
+checksum = "ebf6769e27d1fdc91ac21b488a8decb9223027e8f98a0ca2a793304af3c8da86"
 dependencies = [
  "accesskit",
  "accesskit_android",
@@ -3963,9 +3963,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-canvas"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07e178036abe79b11bdc8895701a30bb01644b79fa76c5197ee6419b133d6ea3"
+checksum = "140263d20947b5bb5f41bd327197cf66af3fc4abab251951d3ff0795bb0f9c0f"
 dependencies = [
  "js-sys",
  "sagui-core",
@@ -3975,18 +3975,18 @@ dependencies = [
 
 [[package]]
 name = "sagui-charts"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a79ada4b99836a3c3b6dd789d5c7fe3211252882e796d63f937faa8e3fcc77d"
+checksum = "89a96f98667c614ad216dfc66f8c1e873682653db020b1c3afeb7a3545760cd6"
 dependencies = [
  "sagui",
 ]
 
 [[package]]
 name = "sagui-core"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "78d2767eb09e2ecebfa0b83ec8df18cc01d3ce8ae69044456e1d5ea107c073af"
+checksum = "7d62d82944e7a4187969832e1c73402d00e7d1ba4095a7e381b80e69d70cc137"
 dependencies = [
  "accesskit",
  "bitflags 2.13.2",
@@ -4000,9 +4000,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-d2d"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ec2142588f5f343edd3a7c5e4278a828ae1512a5d6d4e7eccef7435e12902ea"
+checksum = "ab45178c3ed3e59ffe623ee27b81ee5f21989d694d6d9a6e36244ffdbeb68774"
 dependencies = [
  "rustc-hash",
  "sagui-core",
@@ -4011,18 +4011,18 @@ dependencies = [
 
 [[package]]
 name = "sagui-extras"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c38fd2e2c3623a7f19ece48aafd8c36cba7c5aec2e1101d5472ecb3c1175ea82"
+checksum = "40c4f32ccad34823983373415f5ed4bd5fc393b7e5163c7ddbe1c69167cfe0a5"
 dependencies = [
  "sagui",
 ]
 
 [[package]]
 name = "sagui-gdi"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a57308b54f742f1a0c0abf8acfd8d371de8cce4ce43484a5e5975c671f71d54"
+checksum = "4ce3360baa506f2907eefc40be30e64e8bdc0194a75b89fda6b807ad382a2c16"
 dependencies = [
  "sagui-core",
  "tiny-gdi",
@@ -4030,9 +4030,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-headless"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e961be6b7f280f73a2e7842000169f18ee33d9834167a2e79c297d3b73eaea"
+checksum = "a8b1b310b89f381c9d4367d8ddcd3c671e8e30b254a9721141eaebe19a4ed4ae"
 dependencies = [
  "sagui-core",
  "sagui-sw",
@@ -4040,9 +4040,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-i18n"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "460edc2101c8295ff0bcaa086fd1becad271c4c4f460cdb4fc357de96246ffd0"
+checksum = "54f8aefb7f18273e1dffed52645a89f16a34e087055d7db5d8858e09debad53e"
 dependencies = [
  "sagui-core",
  "sagui-i18n-macros",
@@ -4051,9 +4051,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-i18n-macros"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af7ea8b07c09908b30f3b0090457b0ad3225bf71212f8273158f70e06a8114ce"
+checksum = "d3fce7f228d934144f29f74b4f9ae09f648af3c4de7c4df8d09900c8f6806969"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4063,18 +4063,18 @@ dependencies = [
 
 [[package]]
 name = "sagui-icons"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d007a5939490591c026ba3b989dc832da4b08283ba21eff6c906c7ae2a2b9804"
+checksum = "a1f3bafe3279f4274a7c300af19d4be01aa09a75a983d55a339ad334a7aa0c88"
 dependencies = [
  "sagui-core",
 ]
 
 [[package]]
 name = "sagui-inspect"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "305a2f616b4c67935d4f18069671bb06b6e4ba4acede0eca4c2eac8f57b846fe"
+checksum = "cc98051f838d3352e6783d4f06b897e3a9c13b7c7477fa9eae65f1d7143f8d38"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
@@ -4089,9 +4089,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-native"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37cb08bb52159ecbc04d30fcf4941fc6c828f48946ad3841e9c59ee53ed850ae"
+checksum = "ca186178a2196e28e0180418c2fd7dd3c8b343da3a00eddc16a6dd885d3b5536"
 dependencies = [
  "sagui-canvas",
  "sagui-d2d",
@@ -4101,9 +4101,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-sw"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1cefc344d03115897cbf4f8259fd9ef8c894bd07c0e7d8147343da8d15a9d0a"
+checksum = "e5814b5cd221b8c1e1c5b8420485e4fa3bb0546c1af2659e2bfb5740f02ba347"
 dependencies = [
  "bytemuck",
  "rustc-hash",
@@ -4115,9 +4115,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-widgets"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "865f57d6f0ef66c3f9b687f045fd73fa12569658cd73019a76b5734e42d42a9b"
+checksum = "6c014afeb2eb3797bf45c25f21904351a5d4b08b954f840549a747a07d200748"
 dependencies = [
  "js-sys",
  "rustc-hash",
@@ -4129,9 +4129,9 @@ dependencies = [
 
 [[package]]
 name = "sagui-winit"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d57af754fba970aaf57288852a3a476f35cf4f9b8755bfc9aa14dadabb43cde"
+checksum = "c58a9f9d515cbde92d54ce7c2158bfaf03625b36dcc62635d7530ff5ad557aa5"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -4738,9 +4738,9 @@ dependencies = [
 
 [[package]]
 name = "tiny-gdi"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bd70d2e3540d878c6f841b6b1c835d15ed67e935f90f3f7c3300e1b606f6fb9"
+checksum = "9789f97d5884e6ed9002bee0dc8b345c2df38594d2364b40492d4b65a9567d65"
 dependencies = [
  "windows-sys 0.101.0",
 ]
