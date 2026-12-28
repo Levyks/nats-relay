@@ -19,6 +19,7 @@ pub struct Fake {
     signs_in: bool,
     held: Arc<Mutex<Held>>,
     signed_out: Rc<Cell<u32>>,
+    address: Option<&'static str>,
 }
 
 /// Answers that wait until the test lets them through.
@@ -67,6 +68,12 @@ impl Fake {
         self
     }
 
+    /// Where the pages are said to come from.
+    pub fn at(mut self, address: &'static str) -> Self {
+        self.address = Some(address);
+        self
+    }
+
     /// How often the page for signing in was asked for.
     pub fn signed_out_times(&self) -> u32 {
         self.signed_out.get()
@@ -96,6 +103,10 @@ impl Fake {
 impl Transport for Fake {
     fn signs_in(&self) -> bool {
         self.signs_in
+    }
+
+    fn address(&self) -> String {
+        self.address.unwrap_or("http://relay.example:8480").into()
     }
 
     fn signed_out(&self) {

@@ -1,6 +1,7 @@
 //! All clusters, and the settings of one.
 
 mod access;
+pub(in crate::pages) use access::words;
 mod settings;
 
 use crate::{Page, Relay, Route, parts};

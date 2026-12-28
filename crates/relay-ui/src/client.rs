@@ -33,6 +33,12 @@ pub trait Transport: 'static {
     /// not one of these screens.
     fn signed_out(&self) {}
 
+    /// Where programs reach the server, such as `https://relay.example`, without a
+    /// slash at the end. Only asked where people sign in.
+    fn address(&self) -> String {
+        "http://relay.example:8480".into()
+    }
+
     fn sign_out(&self) -> Reply<()> {
         Box::pin(async { Ok(()) })
     }

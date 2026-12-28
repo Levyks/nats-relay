@@ -35,7 +35,7 @@ pub(super) fn role(rights: Rights) -> sagui_i18n::Text {
     }
 }
 
-fn words(right: Right) -> (sagui_i18n::Text, sagui_i18n::Text) {
+pub(in crate::pages) fn words(right: Right) -> (sagui_i18n::Text, sagui_i18n::Text) {
     let t = translations();
     match right {
         Right::View => (t.view.name, t.view.hint),

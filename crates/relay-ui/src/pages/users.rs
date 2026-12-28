@@ -299,9 +299,13 @@ pub(crate) fn audit(relay: Relay) -> impl View {
     if signs_in {
         columns.insert(
             1,
-            Column::text(t.audit.user, |e: &AuditEntry| &e.user)
-                .id("user")
-                .hide_below(420.0),
+            // With the name of the token where a program did it.
+            Column::computed(t.audit.user, |e: &AuditEntry| match &e.token {
+                Some(token) => format!("{} · {token}", e.user),
+                None => e.user.clone(),
+            })
+            .id("user")
+            .hide_below(420.0),
         );
     }
     let log = table(rows, |e: &AuditEntry| e.id)
